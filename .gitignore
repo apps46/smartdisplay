@@ -1,12 +1,24 @@
 # Backend Google Apps Script (hanya untuk disalin ke script.google.com, jangan di-deploy ke GitHub Pages)
+backend/
 gas-backend/
 *.gs
+appsscript.json
+.clasp.json
 
-# Arsip referensi desain lokal
-stitch_navisos_social_welfare_platform/
+# Panduan lokal & pengujian (memuat salinan kode backend / skrip uji)
+tests/
+panduan-instalasi-*.html
+PRD_*.md
+PANDUAN-INSTALASI.md
+*.zip
 
-# OS & Editor
+# Rahasia lokal, OS, & Editor
+.env
+.env.*
 .DS_Store
 Thumbs.db
+desktop.ini
 *.log
 .vscode/
+.idea/
+node_modules/
