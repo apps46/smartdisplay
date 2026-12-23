@@ -176,7 +176,7 @@
 
   /* ---------- Daftar Aksi BACA (Aman Digabung Batch & Diulang Otomatis) ---------- */
   var BACA = {};
-  'display.bundle auth.boot dash.data playlist.list jadwal.list teks.list pengaturan.get'
+  'display.bundle auth.boot dash.data playlist.list jadwal.list teks.list pegawai.list pengaturan.get'
     .split(/\s+/)
     .forEach(function (a) { BACA[a] = 1; });
 

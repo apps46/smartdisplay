@@ -61,6 +61,7 @@
         URL_Logo: '',
         Interval_Sync_Menit: '3',
         Kecepatan_Running_Text: 'Normal',
+        Ukuran_Running_Text: 'Besar',
         Sholat_Aktif: 'TRUE',
         Kota_Jadwal_Sholat: '2103',
         Nama_Kota_Sholat: 'Kab. Banjar',
@@ -70,6 +71,9 @@
         Tema_Wallpaper_Sholat: 'masjid_malam',
         URL_Wallpaper_Kustom: '',
         Info_Pegawai_Aktif: 'TRUE',
+        Pegawai_Slide_Aktif: 'TRUE',
+        Durasi_Rotasi_Pegawai: '7',
+        Mode_Hitung_Pegawai: 'Manual',
         Pegawai_Hadir: '24',
         Pegawai_DL: '3',
         Pegawai_Izin: '1',
@@ -77,6 +81,41 @@
         Pegawai_TK: '0',
         Sync_Sholat_Terakhir: cap
       },
+      pegawai: [
+        {
+          ID_Pegawai: 'PGW-001',
+          Nama_Pegawai: 'H. Ahmad Fauzi, S.Sos, M.AP',
+          NIP: '19800412 200501 1 009',
+          Jabatan: 'Camat Mataraman',
+          URL_Foto: '',
+          Status_Hadir: 'Hadir',
+          Urutan: '1',
+          Status_Tampil: 'TRUE',
+          Diubah_Pada: cap
+        },
+        {
+          ID_Pegawai: 'PGW-002',
+          Nama_Pegawai: 'Hj. Siti Rahmawati, S.IP',
+          NIP: '19840821 200801 2 014',
+          Jabatan: 'Sekretaris Kecamatan',
+          URL_Foto: '',
+          Status_Hadir: 'Hadir',
+          Urutan: '2',
+          Status_Tampil: 'TRUE',
+          Diubah_Pada: cap
+        },
+        {
+          ID_Pegawai: 'PGW-003',
+          Nama_Pegawai: 'Muhammad Rizky Pratama, S.STP',
+          NIP: '19921105 201507 1 003',
+          Jabatan: 'Kasi Pelayanan Administrasi Terpadu',
+          URL_Foto: '',
+          Status_Hadir: 'DL',
+          Urutan: '3',
+          Status_Tampil: 'TRUE',
+          Diubah_Pada: cap
+        }
+      ],
       playlist: [
         {
           ID_Konten: 'KNT-001',
@@ -246,6 +285,7 @@
     var hi = tglHariIni();
 
     if (action === 'display.bundle') {
+      var listPgw = (db.pegawai || []).filter(function (x) { return x.Status_Tampil !== 'FALSE'; });
       return {
         ok: true,
         data: {
@@ -253,6 +293,7 @@
           playlist: playlistAktif(db),
           jadwal: jadwalAktif(db),
           runningText: db.runningText.filter(function (t) { return t.Status_Aktif === 'TRUE'; }),
+          pegawai: listPgw,
           sholat: sholatObj(db.pengaturan),
           hariIni: hi
         }
@@ -300,6 +341,16 @@
     }
 
     if (action === 'auth.logout') return { ok: true, data: { keluar: true } };
+    if (action === 'auth.buatSandiTambahan') {
+      db.adaSandiTambahan = true;
+      simpanDb(db);
+      return { ok: true, data: { adaSandiTambahan: true, pesan: 'Sandi tambahan diaktifkan (sandi utama tetap berlaku).' } };
+    }
+    if (action === 'auth.hapusSandiTambahan') {
+      db.adaSandiTambahan = false;
+      simpanDb(db);
+      return { ok: true, data: { adaSandiTambahan: false, pesan: 'Sandi tambahan dihapus.' } };
+    }
     if (action === 'auth.ubahSandi') {
       return {
         ok: true,
@@ -457,6 +508,53 @@
       return { ok: true, data: { ID_Teks: p.ID_Teks, pesan: 'Running text dihapus.' } };
     }
 
+    if (action === 'pegawai.list') {
+      if (!db.pegawai) db.pegawai = [];
+      return { ok: true, data: { items: db.pegawai.slice(), pengaturan: db.pengaturan } };
+    }
+
+    if (action === 'pegawai.save') {
+      if (!db.pegawai) db.pegawai = [];
+      var idPg = p.ID_Pegawai || nextId(db.pegawai, 'ID_Pegawai', 'PGW');
+      var baruPg = {
+        ID_Pegawai: idPg,
+        Nama_Pegawai: p.Nama_Pegawai || '',
+        NIP: p.NIP || '',
+        Jabatan: p.Jabatan || '',
+        URL_Foto: p.fotoBase64 || p.URL_Foto || '',
+        Status_Hadir: p.Status_Hadir || 'Hadir',
+        Urutan: String(p.Urutan || (db.pegawai.length + 1)),
+        Status_Tampil: p.Status_Tampil === false || p.Status_Tampil === 'FALSE' ? 'FALSE' : 'TRUE',
+        Diubah_Pada: waktuSekarang()
+      };
+      var idxPg = db.pegawai.findIndex(function (x) { return x.ID_Pegawai === idPg; });
+      if (idxPg >= 0) db.pegawai[idxPg] = baruPg; else db.pegawai.push(baruPg);
+      simpanDb(db);
+      return { ok: true, data: { item: baruPg, pesan: 'Data pegawai disimpan.' } };
+    }
+
+    if (action === 'pegawai.status') {
+      if (!db.pegawai) db.pegawai = [];
+      var itPgS = db.pegawai.find(function (x) { return x.ID_Pegawai === p.ID_Pegawai; });
+      if (itPgS) itPgS.Status_Hadir = p.Status_Hadir || 'Hadir';
+      simpanDb(db);
+      return { ok: true, data: { ID_Pegawai: p.ID_Pegawai, Status_Hadir: p.Status_Hadir } };
+    }
+
+    if (action === 'pegawai.toggle') {
+      if (!db.pegawai) db.pegawai = [];
+      var itPgT = db.pegawai.find(function (x) { return x.ID_Pegawai === p.ID_Pegawai; });
+      if (itPgT) itPgT.Status_Tampil = itPgT.Status_Tampil === 'TRUE' ? 'FALSE' : 'TRUE';
+      simpanDb(db);
+      return { ok: true, data: { ID_Pegawai: p.ID_Pegawai, Status_Tampil: itPgT ? itPgT.Status_Tampil : 'FALSE' } };
+    }
+
+    if (action === 'pegawai.delete') {
+      db.pegawai = (db.pegawai || []).filter(function (x) { return x.ID_Pegawai !== p.ID_Pegawai; });
+      simpanDb(db);
+      return { ok: true, data: { ID_Pegawai: p.ID_Pegawai, pesan: 'Data pegawai dihapus.' } };
+    }
+
     if (action === 'pengaturan.get') {
       return {
         ok: true,
@@ -464,7 +562,8 @@
           pengaturan: db.pengaturan,
           daftarKota: KOTA_LIST,
           sholatHariIni: sholatObj(db.pengaturan),
-          sandiDiubahPada: 'Mode Pratinjau Demo'
+          sandiDiubahPada: 'Mode Pratinjau Demo',
+          adaSandiTambahan: !!db.adaSandiTambahan
         }
       };
     }

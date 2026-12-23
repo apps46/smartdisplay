@@ -160,6 +160,7 @@
         nama: (this.hitungBerikutnya(sholatCfg, new Date()) || { nama: 'Dzuhur' }).nama,
         jam: (this.hitungBerikutnya(sholatCfg, new Date()) || { jam: '12:05' }).jam,
         zona: (sholatCfg && sholatCfg.zona) || 'WITA',
+        waktu: (sholatCfg && sholatCfg.waktu) || { Subuh: '04:42', Dzuhur: '12:05', Ashar: '15:18', Maghrib: '18:12', Isya: '19:24' },
         mulaiMs: now,
         targetMs: now + dur * 1000,
         selesaiMs: now + (dur + 12) * 1000,
@@ -197,6 +198,7 @@
           nama: this.simulasi.nama,
           jam: this.simulasi.jam,
           zona: this.simulasi.zona,
+          waktu: this.simulasi.waktu,
           sisaDetik: sisaSim,
           totalCountdown: this.simulasi.countdownDetik,
           bg: window.ambilWallpaperUrl(this.simulasi.temaWallpaper, this.simulasi.urlWallpaperKustom)
@@ -220,6 +222,7 @@
               nama: nm,
               jam: jm,
               zona: sholatData.zona || 'WITA',
+              waktu: sholatData.waktu,
               sisaDetik: diff,
               totalCountdown: cd,
               bg: window.ambilWallpaperUrl(sholatData.temaWallpaper, sholatData.urlWallpaperKustom)
@@ -254,19 +257,36 @@
         ov.hidden = false;
         ov.dataset.mode = fase + '_' + state.nama;
         ov.style.backgroundImage = 'url("' + state.bg.replace(/"/g, '%22') + '")';
+        var stripHtml = state.waktu
+          ? '<div class="sholat-overlay-strip">' +
+              URUTAN_SHOLAT.map(function (wNm) {
+                var on = wNm === state.nama;
+                return (
+                  '<div class="sholat-ov-item ' + (on ? 'on' : '') + '">' +
+                    '<div style="color:' + (on ? '#F59E0B' : '#38BDF8') + ';margin-bottom:2px">' + window.IkonSholat(wNm, 15) + '</div>' +
+                    '<small>' + wNm + '</small><b>' + esc(state.waktu[wNm] || '--:--') + '</b>' +
+                  '</div>'
+                );
+              }).join('') +
+            '</div>'
+          : '';
         ov.innerHTML =
           (state.isSim
             ? '<button type="button" class="sholat-close-sim" id="btnCloseSim">✕ Tutup Pratinjau</button>'
             : '') +
           '<div>' +
             '<div class="sholat-box">' +
+              '<span class="sholat-lantern left">' + Ikon('lantern', 34, 'anim-lantern-sway') + '</span>' +
+              '<span class="sholat-lantern right">' + Ikon('lantern', 34, 'anim-lantern-sway') + '</span>' +
+              '<div class="sholat-hero-emblem">' + window.IkonSholat(state.nama, 30) + '</div>' +
               '<span class="sholat-pill">' + Ikon('mosque', 15) + ' PENGINGAT WAKTU SHOLAT</span>' +
               '<h1>' + (fase === 'countdown' ? 'Menuju Waktu Sholat ' : 'Telah Masuk Waktu Sholat ') + esc(state.nama) + '</h1>' +
               '<div class="sholat-jam-target">' + Ikon('clock', 16) + ' ' + esc(state.jam) + ' ' + esc(state.zona) + '</div>' +
               '<div class="sholat-ring-wrap">' +
                 '<svg class="sholat-ring-svg" width="250" height="250" viewBox="0 0 250 250">' +
-                  '<circle cx="125" cy="125" r="' + r + '" fill="none" stroke="rgba(42,63,95,0.55)" stroke-width="6"/>' +
-                  '<circle id="sholatRingProg" cx="125" cy="125" r="' + r + '" fill="none" stroke="' + (fase === 'countdown' ? '#F59E0B' : '#10B981') + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + keliling.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '"/>' +
+                  '<circle cx="125" cy="125" r="118" fill="none" stroke="rgba(245,158,11,0.22)" stroke-width="1.5" stroke-dasharray="6 8"/>' +
+                  '<circle cx="125" cy="125" r="' + r + '" fill="none" stroke="rgba(42,63,95,0.55)" stroke-width="7"/>' +
+                  '<circle id="sholatRingProg" cx="125" cy="125" r="' + r + '" fill="none" stroke="' + (fase === 'countdown' ? '#F59E0B' : '#10B981') + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + keliling.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '"/>' +
                 '</svg>' +
                 '<div id="sholatTimerTxt" class="sholat-timer ' + (fase === 'masuk' ? 'masuk' : '') + '">' + teksTimer + '</div>' +
               '</div>' +
@@ -275,6 +295,7 @@
                   ? 'Mari bersiap menunaikan ibadah sholat tepat waktu.'
                   : 'Selamat menunaikan ibadah sholat ' + esc(state.nama) + '.') +
               '</p>' +
+              stripHtml +
             '</div>' +
             '<div class="sholat-foot-note"><i></i> Layar akan kembali otomatis setelah penanda waktu sholat selesai</div>' +
           '</div>';
@@ -289,13 +310,42 @@
     }
   };
 
+  function formatEtaSholat(selisihDetik) {
+    if (selisihDetik == null) return '';
+    if (selisihDetik <= 0) return 'Masuk Waktu';
+    var mnt = Math.ceil(selisihDetik / 60);
+    if (mnt < 60) return mnt + ' mnt lagi';
+    var j = Math.floor(mnt / 60);
+    var s = mnt % 60;
+    return j + 'j ' + (s > 0 ? s + 'm' : '');
+  }
+
+  function hitungDurasiTicker(teksPolos, kecepatan) {
+    var len = Math.max(60, String(teksPolos || '').length * 2);
+    var faktor = kecepatan === 'Cepat' ? 7.5 : (kecepatan === 'Lambat' ? 3.2 : 5.0);
+    return Math.max(16, Math.min(120, Math.round(len / faktor))) + 's';
+  }
+
+  function ukuranFontTicker(ukuran) {
+    if (ukuran === 'Normal') return 'clamp(19px, 1.75vw, 24px)';
+    if (ukuran === 'Ekstra') return 'clamp(27px, 2.55vw, 36px)';
+    return 'clamp(23px, 2.18vw, 31px)';
+  }
+
+  function labelStatusPegawai(st) {
+    var map = { Hadir: 'HADIR', DL: 'DINAS LUAR', Izin: 'IZIN', Sakit: 'SAKIT', TK: 'TANPA KET.' };
+    return map[st] || 'HADIR';
+  }
+
   /* ============================================================================
      1. LAYAR TV PUBLIK (16:9 DIGITAL SIGNAGE)
      ============================================================================ */
   var TVView = {
     bundle: null,
     slideIdx: 0,
+    pegStep: 0,
     slideTimer: null,
+    pegTimer: null,
     clockTimer: null,
     syncTimer: null,
     dijedaSholat: false,
@@ -339,6 +389,7 @@
     },
     bersihkanTimer: function () {
       clearTimeout(this.slideTimer);
+      clearTimeout(this.pegTimer);
       clearInterval(this.clockTimer);
       clearInterval(this.syncTimer);
     },
@@ -346,6 +397,7 @@
       if (this.dijedaSholat) return;
       this.dijedaSholat = true;
       clearTimeout(this.slideTimer);
+      clearTimeout(this.pegTimer);
       var vid = document.querySelector('.tv-stage-body video');
       if (vid && !vid.paused) { try { vid.pause(); } catch (e) {} }
     },
@@ -355,6 +407,7 @@
       var vid = document.querySelector('.tv-stage-body video');
       if (vid) { try { vid.play(); } catch (e) {} }
       this.jadwalkanSlideBerikut();
+      this.jadwalkanPegawaiBerikut();
     },
     detakJam: function () {
       var now = new Date();
@@ -366,6 +419,9 @@
       if (elJam) elJam.textContent = hh + ':' + mm + ' ' + zona;
       if (elTgl) elTgl.textContent = formatTanggalIndo(now);
       if (this.bundle && this.bundle.sholat) {
+        var nx = SholatEngine.hitungBerikutnya(this.bundle.sholat, now);
+        var elEta = document.getElementById('tvSholatEta');
+        if (elEta && nx) elEta.textContent = formatEtaSholat(nx.selisih);
         SholatEngine.tick(this.bundle.sholat);
       }
     },
@@ -381,25 +437,44 @@
 
       var sholat = b.sholat || {};
       var nextSholat = SholatEngine.hitungBerikutnya(sholat, now);
-      var durTicker = cfg.Kecepatan_Running_Text === 'Cepat' ? '20s' : (cfg.Kecepatan_Running_Text === 'Lambat' ? '48s' : '32s');
+      var teksPolos = (b.runningText && b.runningText.length)
+        ? b.runningText.map(function (t) { return t.Isi_Pesan; }).join('   ✦   ')
+        : 'Selamat Datang di ' + (cfg.Nama_Instansi || 'SmartDisplay');
+      var durTicker = hitungDurasiTicker(teksPolos, cfg.Kecepatan_Running_Text || 'Normal');
+      var sizeTicker = ukuranFontTicker(cfg.Ukuran_Running_Text || 'Besar');
 
       var pesanTicker = (b.runningText && b.runningText.length)
-        ? b.runningText.map(function (t) { return esc(t.Isi_Pesan); }).join('<span class="ticker-sep">•</span>')
+        ? b.runningText.map(function (t) { return esc(t.Isi_Pesan); }).join('<span class="ticker-sep">✦</span>')
         : 'Selamat Datang di ' + esc(cfg.Nama_Instansi || 'SmartDisplay');
 
       var htmlSholatCard = '';
       if (cfg.Sholat_Aktif === 'TRUE' && sholat.waktu) {
+        var nmNext = (nextSholat && nextSholat.nama) || 'Dzuhur';
         htmlSholatCard =
           '<section class="tv-card">' +
-            '<div class="tv-card-head"><div class="tv-card-title">' + Ikon('mosque', 16) + ' JADWAL SHOLAT BERIKUTNYA</div></div>' +
+            '<div class="tv-card-head"><div class="tv-card-title">' + Ikon('mosque', 16) + ' JADWAL SHOLAT BERIKUTNYA</div><span class="tv-card-meta">' + esc(sholat.kotaNama || '') + '</span></div>' +
             '<div class="tv-sholat-hero">' +
-              '<div class="tv-sholat-next">' +
-                (nextSholat ? (esc(nextSholat.nama.toUpperCase()) + ' • ' + esc(nextSholat.jam) + ' ' + esc(zona)) : 'JADWAL HARI INI') +
+              '<div class="tv-sholat-hero-top">' +
+                '<div class="tv-sholat-hero-left">' +
+                  '<div class="tv-sholat-orb">' + window.IkonSholat(nmNext, 22) + '</div>' +
+                  '<div>' +
+                    '<div class="tv-sholat-next">' +
+                      (nextSholat ? (esc(nextSholat.nama.toUpperCase()) + ' • ' + esc(nextSholat.jam) + ' ' + esc(zona)) : 'JADWAL HARI INI') +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                (nextSholat ? '<span class="tv-sholat-eta" id="tvSholatEta">' + esc(formatEtaSholat(nextSholat.selisih)) + '</span>' : '') +
               '</div>' +
               '<div class="tv-sholat-strip">' +
                 URUTAN_SHOLAT.map(function (nm) {
                   var isAct = nextSholat && nextSholat.nama === nm;
-                  return '<div class="tv-sholat-box ' + (isAct ? 'active' : '') + '"><small>' + nm + '</small><b>' + esc(sholat.waktu[nm] || '--:--') + '</b></div>';
+                  return (
+                    '<div class="tv-sholat-box ' + (isAct ? 'active' : '') + '">' +
+                      '<span class="sholat-mini-ic">' + window.IkonSholat(nm, 16) + '</span>' +
+                      '<small>' + nm + '</small>' +
+                      '<b>' + esc(sholat.waktu[nm] || '--:--') + '</b>' +
+                    '</div>'
+                  );
                 }).join('') +
               '</div>' +
             '</div>' +
@@ -410,14 +485,11 @@
       if (cfg.Info_Pegawai_Aktif !== 'FALSE') {
         htmlPegawaiCard =
           '<section class="tv-card">' +
-            '<div class="tv-card-head"><div class="tv-card-title">' + Ikon('users', 16) + ' INFO PEGAWAI &amp; LAYANAN</div></div>' +
-            '<div class="tv-pegawai-grid">' +
-              '<div class="tv-peg-item"><b style="color:#10B981">' + esc(cfg.Pegawai_Hadir || '0') + '</b><small>Hadir</small></div>' +
-              '<div class="tv-peg-item"><b style="color:#F59E0B">' + esc(cfg.Pegawai_DL || '0') + '</b><small>DL</small></div>' +
-              '<div class="tv-peg-item"><b style="color:#38BDF8">' + esc(cfg.Pegawai_Izin || '0') + '</b><small>Izin</small></div>' +
-              '<div class="tv-peg-item"><b style="color:#EF4444">' + esc(cfg.Pegawai_Sakit || '0') + '</b><small>Sakit</small></div>' +
-              '<div class="tv-peg-item"><b style="color:#E2E8F0">' + esc(cfg.Pegawai_TK || '0') + '</b><small>TK</small></div>' +
+            '<div class="tv-card-head">' +
+              '<div class="tv-card-title">' + Ikon('users', 16) + ' INFO PEGAWAI &amp; LAYANAN</div>' +
+              '<span class="tv-card-meta" id="tvPegMeta">KEHADIRAN</span>' +
             '</div>' +
+            '<div class="tv-pegawai-stage" id="tvPegStage"></div>' +
           '</section>';
       }
 
@@ -484,9 +556,9 @@
             '</aside>' +
           '</main>' +
 
-          '<footer class="tv-ticker" style="--ticker-dur:' + durTicker + '">' +
-            '<span class="ticker-badge">' + Ikon('megaphone', 14) + ' INFO TERKINI</span>' +
-            '<div class="ticker-track-wrap"><div class="ticker-track">' + pesanTicker + '<span class="ticker-sep">•</span>' + pesanTicker + '</div></div>' +
+          '<footer class="tv-ticker" style="--ticker-dur:' + durTicker + ';--ticker-size:' + sizeTicker + '">' +
+            '<span class="ticker-badge">' + Ikon('megaphone', 15) + ' INFO TERKINI</span>' +
+            '<div class="ticker-track-wrap"><div class="ticker-track">' + pesanTicker + '<span class="ticker-sep">✦</span>' + pesanTicker + '</div></div>' +
           '</footer>' +
         '</div>';
 
@@ -501,7 +573,72 @@
         };
       }
 
+      this.pegStep = 0;
       this.renderSlideAktif();
+      this.renderPegawaiStep();
+    },
+    renderPegawaiStep: function () {
+      var stage = document.getElementById('tvPegStage');
+      var meta = document.getElementById('tvPegMeta');
+      if (!stage) return;
+
+      var b = this.bundle || {};
+      var cfg = b.pengaturan || {};
+      var listPeg = (cfg.Pegawai_Slide_Aktif !== 'FALSE' && Array.isArray(b.pegawai)) ? b.pegawai : [];
+      var totalStep = 1 + listPeg.length;
+      if (this.pegStep >= totalStep || this.pegStep < 0) this.pegStep = 0;
+
+      if (this.pegStep === 0 || !listPeg.length) {
+        if (meta) meta.textContent = 'REKAP KEHADIRAN';
+        stage.innerHTML =
+          '<div class="tv-pegawai-grid">' +
+            '<div class="tv-peg-item"><span class="tv-peg-ic hadir">' + Ikon('empHadir', 16) + '</span><b style="color:#34D399">' + esc(cfg.Pegawai_Hadir || '0') + '</b><small>Hadir</small></div>' +
+            '<div class="tv-peg-item"><span class="tv-peg-ic dl">' + Ikon('empDL', 16) + '</span><b style="color:#FBBF24">' + esc(cfg.Pegawai_DL || '0') + '</b><small>Dinas Luar</small></div>' +
+            '<div class="tv-peg-item"><span class="tv-peg-ic izin">' + Ikon('empIzin', 16) + '</span><b style="color:#38BDF8">' + esc(cfg.Pegawai_Izin || '0') + '</b><small>Izin</small></div>' +
+            '<div class="tv-peg-item"><span class="tv-peg-ic sakit">' + Ikon('empSakit', 16) + '</span><b style="color:#FB7185">' + esc(cfg.Pegawai_Sakit || '0') + '</b><small>Sakit</small></div>' +
+            '<div class="tv-peg-item"><span class="tv-peg-ic tk">' + Ikon('empTK', 16) + '</span><b style="color:#CBD5E1">' + esc(cfg.Pegawai_TK || '0') + '</b><small>Tanpa Ket.</small></div>' +
+          '</div>';
+      } else {
+        var emp = listPeg[this.pegStep - 1];
+        var stH = emp.Status_Hadir || 'Hadir';
+        var fotoSrc = emp.URL_Foto ? normalisasiUrlGambar(emp.URL_Foto) : window.avatarPegawaiSvg(emp.Nama_Pegawai);
+        var fallbackSrc = window.avatarPegawaiSvg(emp.Nama_Pegawai);
+        if (meta) meta.textContent = 'PEGAWAI ' + this.pegStep + ' / ' + listPeg.length;
+        stage.innerHTML =
+          '<div class="tv-emp-showcase">' +
+            '<div class="tv-emp-left">' +
+              '<span class="tv-emp-status ' + esc(stH) + '">● ' + esc(labelStatusPegawai(stH)) + '</span>' +
+              '<div class="tv-emp-name">' + esc(emp.Nama_Pegawai) + '</div>' +
+              (emp.NIP ? '<div class="tv-emp-nip">NIP. ' + esc(emp.NIP) + '</div>' : '') +
+              '<div class="tv-emp-role">' + esc(emp.Jabatan || '') + '</div>' +
+            '</div>' +
+            '<div class="tv-emp-photo">' +
+              '<img id="tvEmpImgCur" src="' + esc(fotoSrc) + '" alt="' + esc(emp.Nama_Pegawai) + '">' +
+            '</div>' +
+          '</div>';
+        var imgEl = document.getElementById('tvEmpImgCur');
+        if (imgEl) {
+          imgEl.onerror = function () {
+            imgEl.onerror = null;
+            imgEl.src = fallbackSrc;
+          };
+        }
+      }
+      this.jadwalkanPegawaiBerikut();
+    },
+    jadwalkanPegawaiBerikut: function () {
+      var self = this;
+      clearTimeout(this.pegTimer);
+      if (this.dijedaSholat) return;
+      var b = this.bundle || {};
+      var cfg = b.pengaturan || {};
+      var listPeg = (cfg.Pegawai_Slide_Aktif !== 'FALSE' && Array.isArray(b.pegawai)) ? b.pegawai : [];
+      if (!listPeg.length) return;
+      var dur = Math.max(4, parseInt(cfg.Durasi_Rotasi_Pegawai || '7', 10) || 7);
+      this.pegTimer = setTimeout(function () {
+        self.pegStep = (self.pegStep + 1) % (1 + listPeg.length);
+        self.renderPegawaiStep();
+      }, dur * 1000);
     },
     renderSlideAktif: function () {
       var self = this;
@@ -713,7 +850,8 @@
      ============================================================================ */
   var HST = {
     playlist: { cari: '', status: 'Semua', tipe: 'Semua' },
-    jadwal: { tab: 'jadwal', cari: '', dari: '', sampai: '' }
+    jadwal: { tab: 'jadwal', cari: '', dari: '', sampai: '' },
+    pegawai: { cari: '' }
   };
 
   function gambarDonutSvg(distribusi) {
@@ -1016,13 +1154,16 @@
     /* ---------- 4C. JADWAL KEGIATAN & RUNNING TEXT ---------- */
     jadwal: {
       judul: 'Jadwal Kegiatan & Running Text',
-      muat: function () { return [['jadwal.list', {}], ['teks.list', {}]]; },
+      muat: function () { return [['jadwal.list', {}], ['teks.list', {}], ['pengaturan.get', {}]]; },
       render: function (ctx) {
-        return Promise.all([Q('jadwal.list', {}), Q('teks.list', {})]).then(function (res) {
+        return Promise.all([Q('jadwal.list', {}), Q('teks.list', {}), Q('pengaturan.get', {})]).then(function (res) {
           if (ctx.basi()) return;
           var listJ = (res[0] && res[0].items) || [];
           var hariIni = (res[0] && res[0].hariIni) || '';
           var listT = (res[1] && res[1].items) || [];
+          var cfgDisp = (res[2] && res[2].pengaturan) || {};
+          var spdAktif = cfgDisp.Kecepatan_Running_Text || 'Normal';
+          var szAktif = cfgDisp.Ukuran_Running_Text || 'Besar';
           var st = HST.jadwal;
 
           function filterJadwal() {
@@ -1071,13 +1212,31 @@
             '</div>' +
 
             '<div class="card">' +
-              '<div class="chart-head" style="margin-bottom:4px">' +
-                '<div><h3 style="display:flex;align-items:center;gap:9px"><span style="color:var(--amber)">' + Ikon('megaphone', 18) + '</span> Live Preview &amp; Antrean Running Text</h3><small>Simulasi tampilan bar pengumuman berjalan pada TV Lobby 16:9</small></div>' +
+              '<div class="chart-head" style="margin-bottom:10px">' +
+                '<div><h3 style="display:flex;align-items:center;gap:9px"><span style="color:var(--amber)">' + Ikon('megaphone', 18) + '</span> Live Preview, Kecepatan &amp; Antrean Running Text</h3><small>Atur kecepatan, ukuran huruf yang jelas terbaca di TV, serta daftar pengumuman berjalan</small></div>' +
                 '<button type="button" class="btn btn-primary btn-sm" id="btnTambahTeks">' + Ikon('plus', 16) + ' Tambah Pesan</button>' +
+              '</div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:10px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:12px">' +
+                '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+                  '<span style="font-size:12.5px;font-weight:700;color:var(--adm-muted)">KECEPATAN TEKS:</span>' +
+                  '<div class="seg-tabs" id="segSpdQuick">' +
+                    ['Lambat', 'Normal', 'Cepat'].map(function (k) {
+                      return '<button type="button" class="seg-tab ' + (spdAktif === k ? 'on' : '') + '" data-qspd="' + k + '">' + k + '</button>';
+                    }).join('') +
+                  '</div>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+                  '<span style="font-size:12.5px;font-weight:700;color:var(--adm-muted)">UKURAN HURUF TV:</span>' +
+                  '<div class="seg-tabs" id="segSzQuick">' +
+                    [['Normal', 'Standar'], ['Besar', 'Besar & Jelas'], ['Ekstra', 'Ekstra Besar']].map(function (u) {
+                      return '<button type="button" class="seg-tab ' + (szAktif === u[0] ? 'on' : '') + '" data-qsz="' + u[0] + '">' + u[1] + '</button>';
+                    }).join('') +
+                  '</div>' +
+                '</div>' +
               '</div>' +
               '<div class="ticker-preview-bar">' +
                 '<span class="ticker-preview-label">INFO TERKINI</span>' +
-                '<div class="ticker-preview-scroll">' + pesanAktif + '</div>' +
+                '<div class="ticker-preview-scroll" id="prevScrollTeks" style="font-weight:700;font-size:' + (szAktif === 'Ekstra' ? '22px' : (szAktif === 'Normal' ? '16px' : '19px')) + '">' + pesanAktif + '</div>' +
               '</div>' +
               '<div class="teks-queue-list" id="listRunningText">' +
                 (listT.length
@@ -1125,11 +1284,27 @@
 
           gambarBarisJadwal();
 
-          ctx.el.querySelectorAll('.seg-tab').forEach(function (b) {
+          ctx.el.querySelectorAll('.seg-tab[data-tab]').forEach(function (b) {
             b.onclick = function () {
               st.tab = b.getAttribute('data-tab');
               AppRouter.muatUlang();
             };
+          });
+
+          function simpanCepatTicker(patchCfg) {
+            T('pengaturan.save', { pengaturan: patchCfg }, {
+              sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
+            }).then(function () {
+              Toast.tampil('Pengaturan Running Text TV diperbarui.', 'ok');
+              AppRouter.muatUlang();
+            }).catch(function (er) { Toast.tampil(er.message, 'err'); });
+          }
+
+          ctx.el.querySelectorAll('#segSpdQuick [data-qspd]').forEach(function (b) {
+            b.onclick = function () { simpanCepatTicker({ Kecepatan_Running_Text: b.getAttribute('data-qspd') }); };
+          });
+          ctx.el.querySelectorAll('#segSzQuick [data-qsz]').forEach(function (b) {
+            b.onclick = function () { simpanCepatTicker({ Ukuran_Running_Text: b.getAttribute('data-qsz') }); };
           });
 
           var elCari = ctx.el.querySelector('#inpCariJadwal');
@@ -1208,9 +1383,249 @@
       }
     },
 
-    /* ---------- 4D. PENGATURAN PENGINGAT SHOLAT & DISPLAY ---------- */
+    /* ---------- 4D. MENU KHUSUS: INFO PEGAWAI & LAYANAN ---------- */
+    pegawai: {
+      judul: 'Info Pegawai & Layanan',
+      muat: function () { return [['pegawai.list', {}]]; },
+      render: function (ctx) {
+        return Q('pegawai.list', {}).then(function (d) {
+          if (ctx.basi()) return;
+          var items = (d && d.items) || [];
+          var cfg = Object.assign({}, (d && d.pengaturan) || {});
+          var st = HST.pegawai;
+          var contohPeg = items[0] || {
+            Nama_Pegawai: 'H. Ahmad Fauzi, S.Sos, M.AP',
+            NIP: '19800412 200501 1 009',
+            Jabatan: 'Camat Mataraman',
+            Status_Hadir: 'Hadir',
+            URL_Foto: ''
+          };
+          var contohFoto = contohPeg.URL_Foto ? normalisasiUrlGambar(contohPeg.URL_Foto) : window.avatarPegawaiSvg(contohPeg.Nama_Pegawai);
+
+          function filterPeg() {
+            var q = st.cari.toLowerCase();
+            return items.filter(function (p) {
+              if (!q) return true;
+              return (
+                String(p.Nama_Pegawai || '').toLowerCase().indexOf(q) >= 0 ||
+                String(p.NIP || '').toLowerCase().indexOf(q) >= 0 ||
+                String(p.Jabatan || '').toLowerCase().indexOf(q) >= 0
+              );
+            });
+          }
+
+          ctx.el.innerHTML =
+            '<div class="page-head">' +
+              '<div><h1>Info Pegawai &amp; Layanan</h1><p>Atur rekap kehadiran berikon profesional serta tampilan bergantian Foto Pegawai (Kanan) dan Nama, NIP, Jabatan (Kiri) di layar TV.</p></div>' +
+            '</div>' +
+
+            '<div class="charts-grid" style="margin-bottom:20px">' +
+              /* Pengaturan Widget & Angka Kehadiran */
+              '<form id="formCfgPegawai" class="card">' +
+                '<div class="chart-head" style="margin-bottom:12px">' +
+                  '<div><h3>Pengaturan Widget &amp; Rekap Kehadiran</h3><small>Konfigurasi rotasi tampilan di sidebar kanan layar TV</small></div>' +
+                '</div>' +
+                '<div style="display:grid;gap:10px;margin-bottom:14px">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;background:var(--adm-surface-2);border:1px solid var(--adm-border)">' +
+                    '<div><b style="font-size:13.5px">Tampilkan Widget Info Pegawai di TV</b><small style="display:block;font-size:12px;color:var(--adm-muted)">Menampilkan kartu kehadiran di sidebar kanan</small></div>' +
+                    '<label class="switch-wrap"><span class="switch"><input type="checkbox" id="chkPegWidget" ' + (cfg.Info_Pegawai_Aktif !== 'FALSE' ? 'checked' : '') + '><span class="switch-slider"></span></span></label>' +
+                  '</div>' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;background:var(--adm-surface-2);border:1px solid var(--adm-border)">' +
+                    '<div><b style="font-size:13.5px">Rotasi Bergantian Profil &amp; Foto Pegawai</b><small style="display:block;font-size:12px;color:var(--adm-muted)">Setelah info kehadiran, berganti ke Nama/NIP/Jabatan (Kiri) &amp; Foto (Kanan)</small></div>' +
+                    '<label class="switch-wrap"><span class="switch"><input type="checkbox" id="chkPegSlide" ' + (cfg.Pegawai_Slide_Aktif !== 'FALSE' ? 'checked' : '') + '><span class="switch-slider"></span></span></label>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="form-grid-2" style="margin-bottom:12px">' +
+                  '<div class="form-field">' +
+                    '<label for="selModePeg">Sumber Angka Kehadiran</label>' +
+                    '<select id="selModePeg" class="sel" style="width:100%">' +
+                      '<option value="Manual" ' + (cfg.Mode_Hitung_Pegawai !== 'Otomatis' ? 'selected' : '') + '>Input Angka Manual</option>' +
+                      '<option value="Otomatis" ' + (cfg.Mode_Hitung_Pegawai === 'Otomatis' ? 'selected' : '') + '>Hitung Otomatis dari Daftar Pegawai</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label for="inpDurRotasiPeg">Durasi Bergantian (Detik)</label>' +
+                    '<input id="inpDurRotasiPeg" type="number" min="4" max="60" class="inp mono" value="' + esc(cfg.Durasi_Rotasi_Pegawai || '7') + '">' +
+                  '</div>' +
+                '</div>' +
+
+                '<div id="boxAngkaManualPeg" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:14px;' + (cfg.Mode_Hitung_Pegawai === 'Otomatis' ? 'opacity:0.55;pointer-events:none' : '') + '">' +
+                  '<div class="form-field"><label>Hadir</label><input id="pHadir" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_Hadir || '0') + '"></div>' +
+                  '<div class="form-field"><label>Dinas Luar</label><input id="pDL" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_DL || '0') + '"></div>' +
+                  '<div class="form-field"><label>Izin</label><input id="pIzin" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_Izin || '0') + '"></div>' +
+                  '<div class="form-field"><label>Sakit</label><input id="pSakit" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_Sakit || '0') + '"></div>' +
+                  '<div class="form-field"><label>Tanpa Ket.</label><input id="pTK" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_TK || '0') + '"></div>' +
+                '</div>' +
+
+                '<div style="display:flex;justify-content:flex-end">' +
+                  '<button type="submit" class="btn btn-primary btn-sm" id="btnSimpanCfgPeg">' + Ikon('save', 16) + ' Simpan Pengaturan Pegawai</button>' +
+                '</div>' +
+              '</form>' +
+
+              /* Pratinjau Langsung 2 Mode Tampilan Kartu TV */
+              '<div class="card" style="background:#0B1528;color:#F8FAFC;border-color:#2A3F5F">' +
+                '<div class="chart-head" style="margin-bottom:12px">' +
+                  '<div><h3 style="color:#FFFFFF">Pratinjau Tampilan Bergantian di TV</h3><small style="color:#94A3B8">Tahap 1: Rekap Ikon Profesional → Tahap 2: Profil &amp; Foto Pegawai</small></div>' +
+                '</div>' +
+                '<div style="margin-bottom:12px">' +
+                  '<div style="font-size:11px;font-weight:700;color:#F59E0B;margin-bottom:6px;letter-spacing:0.06em">TAHAP 1 — REKAP KEHADIRAN</div>' +
+                  '<div class="tv-pegawai-grid">' +
+                    '<div class="tv-peg-item"><span class="tv-peg-ic hadir">' + Ikon('empHadir', 16) + '</span><b style="color:#34D399">' + esc(cfg.Pegawai_Hadir || '0') + '</b><small>Hadir</small></div>' +
+                    '<div class="tv-peg-item"><span class="tv-peg-ic dl">' + Ikon('empDL', 16) + '</span><b style="color:#FBBF24">' + esc(cfg.Pegawai_DL || '0') + '</b><small>Dinas Luar</small></div>' +
+                    '<div class="tv-peg-item"><span class="tv-peg-ic izin">' + Ikon('empIzin', 16) + '</span><b style="color:#38BDF8">' + esc(cfg.Pegawai_Izin || '0') + '</b><small>Izin</small></div>' +
+                    '<div class="tv-peg-item"><span class="tv-peg-ic sakit">' + Ikon('empSakit', 16) + '</span><b style="color:#FB7185">' + esc(cfg.Pegawai_Sakit || '0') + '</b><small>Sakit</small></div>' +
+                    '<div class="tv-peg-item"><span class="tv-peg-ic tk">' + Ikon('empTK', 16) + '</span><b style="color:#CBD5E1">' + esc(cfg.Pegawai_TK || '0') + '</b><small>Tanpa Ket.</small></div>' +
+                  '</div>' +
+                '</div>' +
+                '<div>' +
+                  '<div style="font-size:11px;font-weight:700;color:#38BDF8;margin-bottom:6px;letter-spacing:0.06em">TAHAP 2 — KIRI: NAMA, NIP, JABATAN | KANAN: FOTO PEGAWAI</div>' +
+                  '<div class="tv-emp-showcase">' +
+                    '<div class="tv-emp-left">' +
+                      '<span class="tv-emp-status ' + esc(contohPeg.Status_Hadir || 'Hadir') + '">● ' + esc(labelStatusPegawai(contohPeg.Status_Hadir || 'Hadir')) + '</span>' +
+                      '<div class="tv-emp-name">' + esc(contohPeg.Nama_Pegawai) + '</div>' +
+                      (contohPeg.NIP ? '<div class="tv-emp-nip">NIP. ' + esc(contohPeg.NIP) + '</div>' : '') +
+                      '<div class="tv-emp-role">' + esc(contohPeg.Jabatan) + '</div>' +
+                    '</div>' +
+                    '<div class="tv-emp-photo"><img src="' + esc(contohFoto) + '" alt="Contoh Pegawai"></div>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            /* Tabel Daftar Pegawai */
+            '<div class="toolbar">' +
+              '<div class="toolbar-group">' +
+                '<div class="input-search">' + Ikon('search', 17) + '<input class="inp" id="inpCariPegawai" placeholder="Cari nama pegawai, NIP, atau jabatan…" value="' + esc(st.cari) + '"></div>' +
+              '</div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+                '<button type="button" class="btn" id="btnExcelPegawai">' + Ikon('download', 16) + ' Unduh Excel</button>' +
+                '<button type="button" class="btn btn-primary" id="btnTambahPegawai">' + Ikon('plus', 17) + ' Tambah Pegawai</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="table-wrap">' +
+              '<table class="data-table">' +
+                '<thead><tr><th>Foto</th><th>Nama &amp; NIP</th><th>Jabatan</th><th>Status Kehadiran</th><th>Tampil di TV</th><th style="text-align:right">Aksi</th></tr></thead>' +
+                '<tbody id="tbodyPegawai"></tbody>' +
+              '</table>' +
+            '</div>';
+
+          function gambarTabelPeg() {
+            var tb = ctx.el.querySelector('#tbodyPegawai');
+            var rows = filterPeg();
+            if (!rows.length) {
+              tb.innerHTML = '<tr><td colspan="6"><div class="empty-state"><b>Belum ada data profil pegawai</b><span>Klik "+ Tambah Pegawai" untuk menambahkan foto, Nama, NIP, dan Jabatan pegawai.</span></div></td></tr>';
+              return;
+            }
+            tb.innerHTML = rows.map(function (p) {
+              var fSrc = p.URL_Foto ? normalisasiUrlGambar(p.URL_Foto) : window.avatarPegawaiSvg(p.Nama_Pegawai);
+              return (
+                '<tr data-pid="' + esc(p.ID_Pegawai) + '">' +
+                  '<td><div style="width:46px;height:54px;border-radius:8px;overflow:hidden;border:1px solid var(--adm-border);background:#0B1528"><img src="' + esc(fSrc) + '" alt="' + esc(p.Nama_Pegawai) + '" style="width:100%;height:100%;object-fit:cover"></div></td>' +
+                  '<td><b style="display:block">' + esc(p.Nama_Pegawai) + '</b><small class="mono" style="color:var(--amber)">' + (p.NIP ? 'NIP. ' + esc(p.NIP) : 'Tanpa NIP') + '</small></td>' +
+                  '<td>' + esc(p.Jabatan) + '</td>' +
+                  '<td>' +
+                    '<select class="sel" data-pact="status" style="min-height:38px;padding:4px 10px;min-width:130px" aria-label="Status Kehadiran">' +
+                      [['Hadir', 'Hadir'], ['DL', 'Dinas Luar'], ['Izin', 'Izin'], ['Sakit', 'Sakit'], ['TK', 'Tanpa Ket.']].map(function (s) {
+                        return '<option value="' + s[0] + '" ' + ((p.Status_Hadir || 'Hadir') === s[0] ? 'selected' : '') + '>' + s[1] + '</option>';
+                      }).join('') +
+                    '</select>' +
+                  '</td>' +
+                  '<td><label class="switch-wrap"><span class="switch"><input type="checkbox" data-pact="toggle" ' + (p.Status_Tampil !== 'FALSE' ? 'checked' : '') + ' aria-label="Tampil di TV"><span class="switch-slider"></span></span></label></td>' +
+                  '<td><div class="row-actions">' +
+                    '<button type="button" class="act-btn" data-pact="edit" aria-label="Edit pegawai">' + Ikon('edit', 17) + '</button>' +
+                    '<button type="button" class="act-btn del" data-pact="del" aria-label="Hapus pegawai">' + Ikon('trash', 17) + '</button>' +
+                  '</div></td>' +
+                '</tr>'
+              );
+            }).join('');
+          }
+
+          gambarTabelPeg();
+
+          ctx.el.querySelector('#selModePeg').onchange = function (e) {
+            var auto = e.target.value === 'Otomatis';
+            var bx = ctx.el.querySelector('#boxAngkaManualPeg');
+            bx.style.opacity = auto ? '0.55' : '1';
+            bx.style.pointerEvents = auto ? 'none' : 'auto';
+          };
+
+          ctx.el.querySelector('#formCfgPegawai').onsubmit = function (e) {
+            e.preventDefault();
+            var btn = ctx.el.querySelector('#btnSimpanCfgPeg');
+            btn.disabled = true;
+            T('pengaturan.save', {
+              pengaturan: {
+                Info_Pegawai_Aktif: ctx.el.querySelector('#chkPegWidget').checked ? 'TRUE' : 'FALSE',
+                Pegawai_Slide_Aktif: ctx.el.querySelector('#chkPegSlide').checked ? 'TRUE' : 'FALSE',
+                Mode_Hitung_Pegawai: ctx.el.querySelector('#selModePeg').value,
+                Durasi_Rotasi_Pegawai: ctx.el.querySelector('#inpDurRotasiPeg').value,
+                Pegawai_Hadir: ctx.el.querySelector('#pHadir').value,
+                Pegawai_DL: ctx.el.querySelector('#pDL').value,
+                Pegawai_Izin: ctx.el.querySelector('#pIzin').value,
+                Pegawai_Sakit: ctx.el.querySelector('#pSakit').value,
+                Pegawai_TK: ctx.el.querySelector('#pTK').value
+              }
+            }, {
+              sesudah: [['pegawai.list', {}], ['pengaturan.get', {}], ['display.bundle', {}]]
+            }).then(function () {
+              btn.disabled = false;
+              Toast.tampil('Pengaturan Info Pegawai & Layanan disimpan.', 'ok');
+              AppRouter.muatUlang();
+            }).catch(function (er) {
+              btn.disabled = false;
+              Toast.tampil(er.message, 'err');
+            });
+          };
+
+          ctx.el.querySelector('#inpCariPegawai').oninput = function (e) { st.cari = e.target.value; gambarTabelPeg(); };
+          ctx.el.querySelector('#btnTambahPegawai').onclick = function () { bukaModalPegawai(null, items.length + 1); };
+          ctx.el.querySelector('#btnExcelPegawai').onclick = function () {
+            var rows = filterPeg().map(function (p) {
+              return [p.ID_Pegawai, p.Nama_Pegawai, p.NIP || '-', p.Jabatan, labelStatusPegawai(p.Status_Hadir), p.Status_Tampil !== 'FALSE' ? 'Tampil' : 'Sembunyi'];
+            });
+            unduhExcel('Daftar_Pegawai_SmartDisplay', 'Rekap Data Pegawai & Kehadiran SmartDisplay', ['ID', 'Nama Pegawai', 'NIP', 'Jabatan', 'Kehadiran', 'Tampil TV'], rows);
+          };
+
+          var tbP = ctx.el.querySelector('#tbodyPegawai');
+          tbP.onclick = function (e) {
+            var btn = e.target.closest('button[data-pact]');
+            if (!btn) return;
+            var id = btn.closest('tr[data-pid]').getAttribute('data-pid');
+            var it = items.find(function (x) { return x.ID_Pegawai === id; });
+            if (!it) return;
+            if (btn.getAttribute('data-pact') === 'edit') bukaModalPegawai(it, it.Urutan);
+            else if (confirm('Hapus data pegawai "' + it.Nama_Pegawai + '"?')) {
+              T('pegawai.delete', { ID_Pegawai: id }, {
+                sesudah: [['pegawai.list', {}], ['display.bundle', {}]]
+              }).then(function () { Toast.tampil('Data pegawai dihapus.', 'ok'); AppRouter.muatUlang(); })
+                .catch(function (er) { Toast.tampil(er.message, 'err'); });
+            }
+          };
+          tbP.onchange = function (e) {
+            var tr = e.target.closest('tr[data-pid]');
+            if (!tr) return;
+            var id = tr.getAttribute('data-pid');
+            if (e.target.getAttribute('data-pact') === 'status') {
+              T('pegawai.status', { ID_Pegawai: id, Status_Hadir: e.target.value }, {
+                sesudah: [['pegawai.list', {}], ['display.bundle', {}]]
+              }).then(function () { Toast.tampil('Status kehadiran pegawai diperbarui.', 'ok'); AppRouter.muatUlang(); })
+                .catch(function (er) { Toast.tampil(er.message, 'err'); });
+            } else if (e.target.getAttribute('data-pact') === 'toggle') {
+              var cb = e.target;
+              T('pegawai.toggle', { ID_Pegawai: id, Status_Tampil: cb.checked ? 'TRUE' : 'FALSE' }, {
+                sesudah: [['pegawai.list', {}], ['display.bundle', {}]]
+              }).then(function () { Toast.tampil('Status tampil pegawai diperbarui.', 'ok'); AppRouter.muatUlang(); })
+                .catch(function (er) { cb.checked = !cb.checked; Toast.tampil(er.message, 'err'); });
+            }
+          };
+        });
+      }
+    },
+
+    /* ---------- 4E. UPLOAD LOGO, PENGINGAT SHOLAT & SANDI MUDAH ---------- */
     pengaturan: {
-      judul: 'Pengaturan Sholat & Display',
+      judul: 'Upload Logo, Sholat & Keamanan',
       muat: function () { return [['pengaturan.get', {}]]; },
       render: function (ctx) {
         return Q('pengaturan.get', {}).then(function (d) {
@@ -1218,21 +1633,117 @@
           var cfg = Object.assign({}, (d && d.pengaturan) || {});
           var kotaList = (d && d.daftarKota) || [];
           var temaTerpilih = cfg.Tema_Wallpaper_Sholat || 'masjid_malam';
+          var adaPin = !!(d && d.adaSandiTambahan);
           var logoBase64Pending = '';
           var wallBase64Pending = '';
+          var kecepatanVal = cfg.Kecepatan_Running_Text || 'Normal';
+          var ukuranTeksVal = cfg.Ukuran_Running_Text || 'Besar';
 
           ctx.el.innerHTML =
             '<div class="page-head">' +
-              '<div><h1>Pengaturan Sholat &amp; Display</h1><p>Konfigurasi jadwal waktu sholat otomatis, tema wallpaper layar penuh, serta identitas visual SmartDisplay.</p></div>' +
-              '<span class="chip-meta">Sinkronisasi Terakhir: ' + esc(cfg.Sync_Sholat_Terakhir || 'Otomatis') + '</span>' +
+              '<div><h1>Upload Logo, Pengingat Sholat &amp; Sandi</h1><p>Kelola logo resmi instansi, kecepatan &amp; ukuran Running Text, password tambahan mudah diingat, serta pengingat waktu sholat.</p></div>' +
+              '<span class="chip-meta">Sinkronisasi Sholat: ' + esc(cfg.Sync_Sholat_Terakhir || 'Otomatis') + '</span>' +
             '</div>' +
 
+            /* KARTU KHUSUS SANDI TAMBAHAN MUDAH DIINGAT (TANPA MENGUBAH SANDI LAMA) */
+            '<section class="card" style="margin-bottom:20px;border-color:rgba(245,158,11,0.4)">' +
+              '<div class="sec-head" style="margin-bottom:12px">' +
+                '<span class="kpi-ic amber">' + Ikon('key', 20) + '</span>' +
+                '<div style="flex:1">' +
+                  '<h2>Buat Password Baru Mudah Diingat (Tanpa Mengubah Password Lama)</h2>' +
+                  '<small>Password utama Anda tetap aktif dan tidak berubah. Anda dapat login memakai password lama maupun password baru di bawah ini.</small>' +
+                '</div>' +
+                '<span class="pill-live" style="' + (adaPin ? '' : 'background:rgba(148,163,184,0.16);border-color:#64748B;color:#CBD5E1') + '">' +
+                  (adaPin ? 'Sandi Mudah: Aktif' : 'Belum Diatur') +
+                '</span>' +
+              '</div>' +
+              '<form id="formSandiMudah" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">' +
+                '<div class="form-field" style="flex:1;min-width:240px">' +
+                  '<label for="inpSandiMudah">Ketik Password / PIN Baru yang Mudah Diingat (Min. 4 Karakter)</label>' +
+                  '<input id="inpSandiMudah" type="text" class="inp" placeholder="Contoh: mataraman2026 atau 123456" minlength="4" required>' +
+                '</div>' +
+                '<button type="submit" class="btn btn-amber" id="btnSimpanPin">' + Ikon('key', 16) + ' Simpan Password Mudah Diingat</button>' +
+                '<button type="button" class="btn" id="btnUbahSandi">' + Ikon('lock', 15) + ' Ubah Sandi Utama</button>' +
+              '</form>' +
+            '</section>' +
+
             '<form id="formPengaturan" class="settings-stack">' +
-              /* SECTION A: PENGINGAT WAKTU SHOLAT */
+              /* SECTION A: UPLOAD LOGO INSTANSI, IDENTITAS & RUNNING TEXT */
+              '<section class="card">' +
+                '<div class="sec-head">' +
+                  '<span class="kpi-ic cyan">' + Ikon('image', 20) + '</span>' +
+                  '<div><h2>Upload Logo Instansi &amp; Pengaturan Running Text</h2><small>Pasang logo resmi pada pojok kiri atas TV serta atur kecepatan dan ukuran huruf teks berjalan</small></div>' +
+                '</div>' +
+
+                '<div style="display:grid;grid-template-columns:minmax(250px,1fr) 2fr;gap:18px;align-items:center;padding:16px;border-radius:12px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:18px">' +
+                  '<div style="display:flex;align-items:center;gap:14px">' +
+                    '<div class="tv-logo-box" style="width:68px;height:68px;border-radius:16px" id="boxLogoPrev">' +
+                      (cfg.URL_Logo ? '<img src="' + esc(normalisasiUrlGambar(cfg.URL_Logo)) + '" alt="Logo">' : Ikon('building', 30)) +
+                    '</div>' +
+                    '<div>' +
+                      '<b style="font-size:14.5px;display:block" id="txtNamaLogo">' + (cfg.URL_Logo ? 'Logo Instansi Aktif ✓' : 'Belum Ada Logo Kustom') + '</b>' +
+                      '<small style="font-size:12px;color:var(--adm-muted)">Mendukung PNG transparan, JPG, WebP</small>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;align-items:center">' +
+                    '<label class="btn btn-amber" style="cursor:pointer">' +
+                      '<input type="file" id="fileLogo" accept="image/*" hidden>' +
+                      Ikon('upload', 16) + ' Upload Logo Instansi' +
+                    '</label>' +
+                    '<input id="inpUrlLogoManual" class="inp" style="max-width:260px" placeholder="Atau tempel URL logo…" value="' + esc(cfg.URL_Logo || '') + '">' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="form-grid-2" style="margin-bottom:16px">' +
+                  '<div class="form-field"><label for="inpNamaInstansi">Nama Instansi Utama (Header TV)</label><input id="inpNamaInstansi" class="inp" value="' + esc(cfg.Nama_Instansi || '') + '" required></div>' +
+                  '<div class="form-field"><label for="inpSubInstansi">Subjudul / Wilayah Atas (Header Emas)</label><input id="inpSubInstansi" class="inp" value="' + esc(cfg.Subjudul_Instansi || '') + '"></div>' +
+                  '<div class="form-field"><label for="inpLabelDisp">Label Bawah Header</label><input id="inpLabelDisp" class="inp" value="' + esc(cfg.Label_Display || '') + '"></div>' +
+                  '<div class="form-field">' +
+                    '<label for="selIntervalSync">Auto-Sync Interval Konten &amp; Zona Waktu</label>' +
+                    '<div style="display:flex;gap:8px">' +
+                      '<select id="selIntervalSync" class="sel" style="flex:1">' +
+                        [['1', 'Setiap 1 Menit'], ['3', 'Setiap 3 Menit (Direkomendasikan)'], ['5', 'Setiap 5 Menit'], ['15', 'Setiap 15 Menit']].map(function (x) {
+                          return '<option value="' + x[0] + '" ' + (String(cfg.Interval_Sync_Menit) === x[0] ? 'selected' : '') + '>' + x[1] + '</option>';
+                        }).join('') +
+                      '</select>' +
+                      '<select id="selZonaWaktu" class="sel" style="min-width:95px">' +
+                        ['WIB', 'WITA', 'WIT'].map(function (z) {
+                          return '<option value="' + z + '" ' + (cfg.Zona_Waktu === z ? 'selected' : '') + '>' + z + '</option>';
+                        }).join('') +
+                      '</select>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="form-grid-2" style="margin-bottom:16px;padding:14px 16px;border-radius:12px;background:var(--adm-surface-2);border:1px solid var(--adm-border)">' +
+                  '<div class="form-field">' +
+                    '<label>Kecepatan Running Text (Ticker Bawah TV)</label>' +
+                    '<div class="seg-tabs" id="segKecepatan">' +
+                      ['Lambat', 'Normal', 'Cepat'].map(function (k) {
+                        return '<button type="button" class="seg-tab ' + (kecepatanVal === k ? 'on' : '') + '" data-spd="' + k + '">' + k + '</button>';
+                      }).join('') +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="form-field">' +
+                    '<label>Ukuran &amp; Kejelasan Huruf Running Text TV</label>' +
+                    '<div class="seg-tabs" id="segUkuranTeks">' +
+                      [['Normal', 'Standar'], ['Besar', 'Besar & Jelas'], ['Ekstra', 'Ekstra Besar']].map(function (u) {
+                        return '<button type="button" class="seg-tab ' + (ukuranTeksVal === u[0] ? 'on' : '') + '" data-sz="' + u[0] + '">' + u[1] + '</button>';
+                      }).join('') +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div style="display:flex;justify-content:flex-end">' +
+                  '<button type="submit" class="btn btn-primary">' + Ikon('save', 17) + ' Simpan Logo &amp; Pengaturan Display</button>' +
+                '</div>' +
+              '</section>' +
+
+              /* SECTION B: PENGINGAT WAKTU SHOLAT */
               '<section class="card card-accent-top">' +
                 '<div class="sec-head">' +
                   '<span class="kpi-ic emerald">' + Ikon('mosque', 20) + '</span>' +
-                  '<div><h2>Section A — Pengingat Waktu Sholat</h2><small>Otomatisasi hitung mundur 1 menit dan layar penuh pengingat waktu sholat di TV Display</small></div>' +
+                  '<div><h2>Pengaturan Pengingat Waktu Sholat</h2><small>Otomatisasi hitung mundur 1 menit dan layar penuh pengingat waktu sholat berikon tematik</small></div>' +
                 '</div>' +
 
                 '<div class="master-toggle-box">' +
@@ -1296,83 +1807,8 @@
                 '</div>' +
 
                 '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--adm-border)">' +
-                  '<small style="color:var(--adm-muted)">Uji tampilan overlay hitung mundur sholat layar penuh secara langsung.</small>' +
                   '<button type="button" class="btn btn-amber" id="btnPreviewSholat">' + Ikon('play', 16) + ' Uji Coba / Preview Layar Sholat (1 Menit)</button>' +
-                '</div>' +
-              '</section>' +
-
-              /* SECTION B: PENGATURAN UMUM DISPLAY & KEAMANAN */
-              '<section class="card">' +
-                '<div class="sec-head">' +
-                  '<span class="kpi-ic cyan">' + Ikon('sliders', 20) + '</span>' +
-                  '<div><h2>Section B — Pengaturan Umum Display, Info Pegawai &amp; Keamanan</h2><small>Identitas instansi pada header TV, kecepatan running text, widget kehadiran, serta keamanan akses Admin</small></div>' +
-                '</div>' +
-
-                '<div class="form-grid-2" style="margin-bottom:16px">' +
-                  '<div class="form-field"><label for="inpNamaInstansi">Nama Instansi Utama (Header TV)</label><input id="inpNamaInstansi" class="inp" value="' + esc(cfg.Nama_Instansi || '') + '" required></div>' +
-                  '<div class="form-field"><label for="inpSubInstansi">Subjudul / Wilayah Atas (Header Emas)</label><input id="inpSubInstansi" class="inp" value="' + esc(cfg.Subjudul_Instansi || '') + '"></div>' +
-                  '<div class="form-field"><label for="inpLabelDisp">Label Bawah Header</label><input id="inpLabelDisp" class="inp" value="' + esc(cfg.Label_Display || '') + '"></div>' +
-                  '<div class="form-field">' +
-                    '<label for="selIntervalSync">Auto-Sync Interval Konten &amp; Zona Waktu</label>' +
-                    '<div style="display:flex;gap:8px">' +
-                      '<select id="selIntervalSync" class="sel" style="flex:1">' +
-                        [['1', 'Setiap 1 Menit'], ['3', 'Setiap 3 Menit (Direkomendasikan)'], ['5', 'Setiap 5 Menit'], ['15', 'Setiap 15 Menit']].map(function (x) {
-                          return '<option value="' + x[0] + '" ' + (String(cfg.Interval_Sync_Menit) === x[0] ? 'selected' : '') + '>' + x[1] + '</option>';
-                        }).join('') +
-                      '</select>' +
-                      '<select id="selZonaWaktu" class="sel" style="min-width:95px">' +
-                        ['WIB', 'WITA', 'WIT'].map(function (z) {
-                          return '<option value="' + z + '" ' + (cfg.Zona_Waktu === z ? 'selected' : '') + '>' + z + '</option>';
-                        }).join('') +
-                      '</select>' +
-                    '</div>' +
-                  '</div>' +
-                '</div>' +
-
-                '<div class="form-grid-2" style="margin-bottom:18px">' +
-                  '<div class="form-field">' +
-                    '<label>Logo Instansi (Header TV)</label>' +
-                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:10px;border:1px solid var(--adm-border);background:var(--adm-input)">' +
-                      '<div style="display:flex;align-items:center;gap:12px">' +
-                        '<div class="tv-logo-box" style="width:42px;height:42px" id="boxLogoPrev">' +
-                          (cfg.URL_Logo ? '<img src="' + esc(cfg.URL_Logo) + '" alt="Logo">' : Ikon('building', 20)) +
-                        '</div>' +
-                        '<div><b style="font-size:13.5px;display:block" id="txtNamaLogo">' + (cfg.URL_Logo ? 'Logo aktif tersimpan' : 'Logo standar bawaan') + '</b><small style="font-size:11.5px;color:var(--adm-muted)">PNG/JPG transparan rasio 1:1</small></div>' +
-                      '</div>' +
-                      '<label class="btn btn-sm" style="cursor:pointer"><input type="file" id="fileLogo" accept="image/*" hidden>Ganti Logo</label>' +
-                    '</div>' +
-                  '</div>' +
-
-                  '<div class="form-field">' +
-                    '<label>Kecepatan Running Text &amp; Keamanan</label>' +
-                    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-                      '<div class="seg-tabs" id="segKecepatan">' +
-                        ['Lambat', 'Normal', 'Cepat'].map(function (k) {
-                          return '<button type="button" class="seg-tab ' + ((cfg.Kecepatan_Running_Text || 'Normal') === k ? 'on' : '') + '" data-spd="' + k + '">' + k + '</button>';
-                        }).join('') +
-                      '</div>' +
-                      '<button type="button" class="btn btn-sm" id="btnUbahSandi">' + Ikon('lock', 15) + ' Ubah Sandi / PIN</button>' +
-                    '</div>' +
-                  '</div>' +
-                '</div>' +
-
-                /* Widget Info Pegawai & Layanan */
-                '<div style="padding:14px 16px;border-radius:12px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:18px">' +
-                  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px">' +
-                    '<div><b style="font-size:14px">Widget Info Pegawai &amp; Layanan (Sidebar TV)</b><small style="display:block;font-size:12px;color:var(--adm-muted)">Menampilkan ringkasan kehadiran staf pada kolom kanan layar TV</small></div>' +
-                    '<label class="switch-wrap"><span class="switch"><input type="checkbox" id="chkInfoPegawai" ' + (cfg.Info_Pegawai_Aktif !== 'FALSE' ? 'checked' : '') + '><span class="switch-slider"></span></span></label>' +
-                  '</div>' +
-                  '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px">' +
-                    '<div class="form-field"><label>Hadir</label><input id="inpPegHadir" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_Hadir || '0') + '"></div>' +
-                    '<div class="form-field"><label>Dinas Luar</label><input id="inpPegDL" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_DL || '0') + '"></div>' +
-                    '<div class="form-field"><label>Izin</label><input id="inpPegIzin" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_Izin || '0') + '"></div>' +
-                    '<div class="form-field"><label>Sakit</label><input id="inpPegSakit" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_Sakit || '0') + '"></div>' +
-                    '<div class="form-field"><label>Tanpa Ket.</label><input id="inpPegTK" type="number" min="0" class="inp mono" value="' + esc(cfg.Pegawai_TK || '0') + '"></div>' +
-                  '</div>' +
-                '</div>' +
-
-                '<div style="display:flex;justify-content:flex-end">' +
-                  '<button type="submit" class="btn btn-primary" id="btnSimpanCfg">' + Ikon('save', 17) + ' Simpan Pengaturan</button>' +
+                  '<button type="submit" class="btn btn-primary" id="btnSimpanCfg">' + Ikon('save', 17) + ' Simpan Semua Pengaturan</button>' +
                 '</div>' +
               '</section>' +
             '</form>';
@@ -1381,13 +1817,42 @@
           var areaS = ctx.el.querySelector('#areaKontrolSholat');
           chkM.onchange = function () { areaS.style.opacity = chkM.checked ? '1' : '0.55'; };
 
-          var kecepatanVal = cfg.Kecepatan_Running_Text || 'Normal';
           ctx.el.querySelectorAll('#segKecepatan .seg-tab').forEach(function (b) {
             b.onclick = function () {
               kecepatanVal = b.getAttribute('data-spd');
               ctx.el.querySelectorAll('#segKecepatan .seg-tab').forEach(function (x) { x.classList.toggle('on', x === b); });
             };
           });
+
+          ctx.el.querySelectorAll('#segUkuranTeks .seg-tab').forEach(function (b) {
+            b.onclick = function () {
+              ukuranTeksVal = b.getAttribute('data-sz');
+              ctx.el.querySelectorAll('#segUkuranTeks .seg-tab').forEach(function (x) { x.classList.toggle('on', x === b); });
+            };
+          });
+
+          ctx.el.querySelector('#formSandiMudah').onsubmit = function (e) {
+            e.preventDefault();
+            var inpPin = ctx.el.querySelector('#inpSandiMudah');
+            var btnP = ctx.el.querySelector('#btnSimpanPin');
+            var valPin = inpPin.value.trim();
+            if (valPin.length < 4) {
+              Toast.tampil('Password mudah diingat minimal 4 karakter.', 'warn');
+              return;
+            }
+            btnP.disabled = true;
+            T('auth.buatSandiTambahan', { sandiTambahan: valPin }, {
+              sesudah: [['pengaturan.get', {}]]
+            }).then(function (r) {
+              btnP.disabled = false;
+              inpPin.value = '';
+              Toast.tampil((r && r.pesan) || 'Password tambahan aktif! Password lama tetap bisa dipakai.', 'ok');
+              AppRouter.muatUlang();
+            }).catch(function (er) {
+              btnP.disabled = false;
+              Toast.tampil(er.message, 'err');
+            });
+          };
 
           function perbaruiPilihanTema(idBaru) {
             temaTerpilih = idBaru;
@@ -1420,10 +1885,11 @@
           ctx.el.querySelector('#fileLogo').onchange = function (e) {
             var f = e.target.files && e.target.files[0];
             if (!f) return;
-            kompresGambar(f, 400, 400).then(function (b64) {
+            kompresGambar(f, 450, 450).then(function (b64) {
               logoBase64Pending = b64;
               ctx.el.querySelector('#boxLogoPrev').innerHTML = '<img src="' + b64 + '" alt="Logo">';
-              ctx.el.querySelector('#txtNamaLogo').textContent = f.name;
+              ctx.el.querySelector('#txtNamaLogo').textContent = f.name + ' (Klik Simpan untuk menerapkan)';
+              Toast.tampil('Logo siap disimpan. Klik tombol Simpan Pengaturan.', 'info');
             }).catch(function (er) { Toast.tampil(er.message, 'err'); });
           };
 
@@ -1445,7 +1911,7 @@
 
           ctx.el.querySelector('#btnPreviewSholat').onclick = function () {
             SholatEngine.mulaiSimulasi({
-              waktu: (d.sholatHariIni && d.sholatHariIni.waktu) || { Dzuhur: '12:05' },
+              waktu: (d.sholatHariIni && d.sholatHariIni.waktu) || { Subuh: '04:42', Dzuhur: '12:05', Ashar: '15:18', Maghrib: '18:12', Isya: '19:24' },
               zona: ctx.el.querySelector('#selZonaWaktu').value,
               countdownDetik: parseInt(ctx.el.querySelector('#inpCdDetik').value || '60', 10) || 60,
               temaWallpaper: temaTerpilih,
@@ -1470,15 +1936,11 @@
                 Nama_Instansi: ctx.el.querySelector('#inpNamaInstansi').value.trim(),
                 Subjudul_Instansi: ctx.el.querySelector('#inpSubInstansi').value.trim(),
                 Label_Display: ctx.el.querySelector('#inpLabelDisp').value.trim(),
+                URL_Logo: ctx.el.querySelector('#inpUrlLogoManual').value.trim(),
                 Interval_Sync_Menit: ctx.el.querySelector('#selIntervalSync').value,
                 Zona_Waktu: ctx.el.querySelector('#selZonaWaktu').value,
                 Kecepatan_Running_Text: kecepatanVal,
-                Info_Pegawai_Aktif: ctx.el.querySelector('#chkInfoPegawai').checked ? 'TRUE' : 'FALSE',
-                Pegawai_Hadir: ctx.el.querySelector('#inpPegHadir').value,
-                Pegawai_DL: ctx.el.querySelector('#inpPegDL').value,
-                Pegawai_Izin: ctx.el.querySelector('#inpPegIzin').value,
-                Pegawai_Sakit: ctx.el.querySelector('#inpPegSakit').value,
-                Pegawai_TK: ctx.el.querySelector('#inpPegTK').value
+                Ukuran_Running_Text: ukuranTeksVal
               }
             };
             if (logoBase64Pending) payload.logoBase64 = logoBase64Pending;
@@ -1488,7 +1950,7 @@
               sesudah: [['pengaturan.get', {}], ['dash.data', {}], ['display.bundle', {}]]
             }).then(function () {
               btn.disabled = false;
-              Toast.tampil('Pengaturan SmartDisplay berhasil disimpan.', 'ok');
+              Toast.tampil('Logo & Pengaturan SmartDisplay berhasil disimpan.', 'ok');
               AppRouter.muatUlang();
             }).catch(function (er) {
               btn.disabled = false;
@@ -1710,6 +2172,84 @@
     });
   }
 
+  function bukaModalPegawai(item, urutanDefault) {
+    var fotoBase64 = '';
+    var fotoFileName = '';
+    var fotoLama = (item && item.URL_Foto) || '';
+
+    var html =
+      '<form id="fPegawai">' +
+        '<div style="display:grid;grid-template-columns:1fr 120px;gap:14px;align-items:start;margin-bottom:12px">' +
+          '<div>' +
+            '<div class="form-field" style="margin-bottom:10px"><label for="pgNama">NAMA LENGKAP &amp; GELAR (TAMPIL DI KIRI)</label><input id="pgNama" class="inp" placeholder="Contoh: H. Ahmad Fauzi, S.Sos, M.AP" value="' + esc((item && item.Nama_Pegawai) || '') + '" required></div>' +
+            '<div class="form-field" style="margin-bottom:10px"><label for="pgNip">NIP</label><input id="pgNip" class="inp mono" placeholder="Contoh: 19800412 200501 1 009" value="' + esc((item && item.NIP) || '') + '"></div>' +
+            '<div class="form-field"><label for="pgJabatan">JABATAN</label><input id="pgJabatan" class="inp" placeholder="Contoh: Camat Mataraman" value="' + esc((item && item.Jabatan) || '') + '" required></div>' +
+          '</div>' +
+          '<div class="form-field" style="text-align:center">' +
+            '<label>FOTO (KANAN)</label>' +
+            '<label style="display:block;width:110px;height:132px;margin:0 auto;border-radius:12px;border:2px dashed var(--adm-border);overflow:hidden;cursor:pointer;background:#0B1528;position:relative" title="Klik untuk memilih foto pegawai">' +
+              '<input type="file" id="pgFileFoto" accept="image/*" hidden>' +
+              '<img id="pgImgPrev" src="' + esc(fotoLama ? normalisasiUrlGambar(fotoLama) : window.avatarPegawaiSvg((item && item.Nama_Pegawai) || 'P')) + '" alt="Foto Pegawai" style="width:100%;height:100%;object-fit:cover">' +
+            '</label>' +
+            '<small style="font-size:11px;color:var(--amber);display:block;margin-top:5px">Klik foto untuk unggah</small>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:1.5fr 1fr 90px;gap:10px">' +
+          '<div class="form-field"><label for="pgUrlFoto">URL FOTO (OPSIONAL BILA TIDAK UNGGAH)</label><input id="pgUrlFoto" class="inp" placeholder="https://…" value="' + esc(fotoLama.indexOf('data:') === 0 ? '' : fotoLama) + '"></div>' +
+          '<div class="form-field"><label for="pgStatus">KEHADIRAN</label>' +
+            '<select id="pgStatus" class="sel" style="width:100%">' +
+              [['Hadir', 'Hadir'], ['DL', 'Dinas Luar'], ['Izin', 'Izin'], ['Sakit', 'Sakit'], ['TK', 'Tanpa Ket.']].map(function (s) {
+                return '<option value="' + s[0] + '" ' + (((item && item.Status_Hadir) || 'Hadir') === s[0] ? 'selected' : '') + '>' + s[1] + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="form-field"><label for="pgUrut">URUTAN</label><input id="pgUrut" type="number" min="1" class="inp mono" value="' + esc((item && item.Urutan) || urutanDefault || '1') + '"></div>' +
+        '</div>' +
+        '<div class="modal-foot"><button type="button" class="btn" id="pgBatal">Batal</button><button type="submit" class="btn btn-primary" id="pgSimpan">Simpan Pegawai</button></div>' +
+      '</form>';
+
+    Modal.buka(item ? 'Edit Profil Pegawai' : 'Tambah Profil Pegawai', 'users', html, function (box) {
+      box.querySelector('#pgBatal').onclick = function () { Modal.tutup(); };
+      box.querySelector('#pgFileFoto').onchange = function (e) {
+        var f = e.target.files && e.target.files[0];
+        if (!f) return;
+        kompresGambar(f, 600, 750).then(function (b64) {
+          fotoBase64 = b64;
+          fotoFileName = f.name;
+          box.querySelector('#pgImgPrev').src = b64;
+        }).catch(function (er) { Toast.tampil(er.message, 'err'); });
+      };
+      box.querySelector('#fPegawai').onsubmit = function (e) {
+        e.preventDefault();
+        var btn = box.querySelector('#pgSimpan');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan…';
+        T('pegawai.save', {
+          ID_Pegawai: item ? item.ID_Pegawai : '',
+          Nama_Pegawai: box.querySelector('#pgNama').value.trim(),
+          NIP: box.querySelector('#pgNip').value.trim(),
+          Jabatan: box.querySelector('#pgJabatan').value.trim(),
+          URL_Foto: box.querySelector('#pgUrlFoto').value.trim() || fotoLama,
+          fotoBase64: fotoBase64,
+          fotoFileName: fotoFileName,
+          Status_Hadir: box.querySelector('#pgStatus').value,
+          Urutan: box.querySelector('#pgUrut').value,
+          Status_Tampil: item ? item.Status_Tampil : 'TRUE'
+        }, {
+          sesudah: [['pegawai.list', {}], ['display.bundle', {}]]
+        }).then(function () {
+          Modal.tutup();
+          Toast.tampil('Profil pegawai berhasil disimpan.', 'ok');
+          AppRouter.muatUlang();
+        }).catch(function (er) {
+          btn.disabled = false;
+          btn.textContent = 'Simpan Pegawai';
+          Toast.tampil(er.message, 'err');
+        });
+      };
+    });
+  }
+
   function bukaModalUbahSandi() {
     var html =
       '<form id="fSandi">' +
@@ -1783,8 +2323,9 @@
                 '<nav class="adm-nav">' +
                   '<a class="adm-nav-link" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + ' Dashboard</a>' +
                   '<a class="adm-nav-link" data-nav="playlist" href="#/admin/playlist">' + Ikon('play', 18) + ' Playlist Konten</a>' +
-                  '<a class="adm-nav-link" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + ' Jadwal &amp; Teks</a>' +
-                  '<a class="adm-nav-link" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('mosque', 18) + ' Pengaturan Sholat</a>' +
+                  '<a class="adm-nav-link" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + ' Jadwal &amp; Running Text</a>' +
+                  '<a class="adm-nav-link" data-nav="pegawai" href="#/admin/pegawai">' + Ikon('users', 18) + ' Pegawai &amp; Layanan</a>' +
+                  '<a class="adm-nav-link" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('sliders', 18) + ' Upload Logo &amp; Sholat</a>' +
                 '</nav>' +
               '</div>' +
               '<div class="adm-side-foot">' +
@@ -1812,9 +2353,9 @@
             '<nav class="adm-bottom-nav" aria-label="Menu Bawah Mobile">' +
               '<a class="adm-bnav-item" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + '<span>Dashboard</span></a>' +
               '<a class="adm-bnav-item" data-nav="playlist" href="#/admin/playlist">' + Ikon('play', 18) + '<span>Playlist</span></a>' +
-              '<a class="adm-bnav-item" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + '<span>Jadwal</span></a>' +
-              '<a class="adm-bnav-item" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('mosque', 18) + '<span>Sholat</span></a>' +
-              '<a class="adm-bnav-item" href="#/tv">' + Ikon('tv', 18) + '<span>Layar TV</span></a>' +
+              '<a class="adm-bnav-item" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + '<span>Teks/Jdw</span></a>' +
+              '<a class="adm-bnav-item" data-nav="pegawai" href="#/admin/pegawai">' + Ikon('users', 18) + '<span>Pegawai</span></a>' +
+              '<a class="adm-bnav-item" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('sliders', 18) + '<span>Logo/Sholat</span></a>' +
             '</nav>' +
           '</div>';
 
@@ -1845,7 +2386,7 @@
 
         /* Idle Prefetch seluruh menu Admin agar klik pertama instan (< 80 ms, 0 tunggu) */
         Data.prefetch(
-          ['dashboard', 'playlist', 'jadwal', 'pengaturan'].reduce(function (acc, k) {
+          ['dashboard', 'playlist', 'jadwal', 'pegawai', 'pengaturan'].reduce(function (acc, k) {
             return acc.concat(HalamanAdmin[k].muat({}));
           }, [])
         );

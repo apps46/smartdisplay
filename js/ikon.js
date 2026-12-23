@@ -37,7 +37,21 @@
     maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     mapPin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
     sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
-    save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>'
+    save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+    key: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+    /* Ikon Tematik 5 Waktu Sholat */
+    sholatSubuh: '<path d="M3 17h18"/><path d="M5 20h14"/><path d="M7 17a5 5 0 0 1 10 0"/><path d="M12 4v3"/><path d="M5.6 7.6l2.1 2.1"/><path d="M18.4 7.6l-2.1 2.1"/>',
+    sholatDzuhur: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/>',
+    sholatAshar: '<path d="M12 4v2M5.6 6.6l1.4 1.4M4 13h2"/><path d="M10 9a4 4 0 0 1 6.8 2.2A3.5 3.5 0 1 1 17.5 18H9a4 4 0 0 1-.8-7.9A4 4 0 0 1 10 9z"/>',
+    sholatMaghrib: '<path d="M2 18h20"/><path d="M6 21h12"/><path d="M7.5 18a4.5 4.5 0 0 1 9 0"/><path d="M17.5 6.5a3.2 3.2 0 1 1-3.2 4.5 2.5 2.5 0 0 0 3.2-4.5z"/>',
+    sholatIsya: '<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/><path d="M17 4v3M15.5 5.5h3"/><circle cx="14" cy="9" r="0.8" fill="currentColor"/>',
+    lantern: '<path d="M12 2v3"/><path d="M9 5h6l2 3H7l2-3z"/><rect x="7" y="8" width="10" height="9" rx="2"/><path d="M9 17l-1 3h8l-1-3"/><path d="M12 20v2"/><circle cx="12" cy="12.5" r="1.6" fill="currentColor"/>',
+    /* Ikon Profesional Status Kehadiran Pegawai */
+    empHadir: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
+    empDL: '<rect x="2" y="7" width="20" height="14" rx="2.5"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><path d="M2 13h20"/>',
+    empIzin: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><polyline points="9 13 11 15 15 11"/>',
+    empSakit: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v6M9 11h6"/>',
+    empTK: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><circle cx="18.5" cy="13.5" r="3.5"/><path d="M18.5 12v1.7l1.1.8"/>'
   };
 
   window.Ikon = function (nama, size, cls) {
@@ -126,5 +140,34 @@
       if (window.TEMA_WALLPAPER[i].id === temaId) return window.TEMA_WALLPAPER[i].bg;
     }
     return window.TEMA_WALLPAPER[0].bg;
+  };
+
+  /* Helper Ikon Animasi Waktu Sholat per Nama Waktu */
+  window.IkonSholat = function (namaWaktu, size) {
+    var map = {
+      Subuh: ['sholatSubuh', 'anim-sholat-subuh'],
+      Dzuhur: ['sholatDzuhur', 'anim-sholat-dzuhur'],
+      Ashar: ['sholatAshar', 'anim-sholat-ashar'],
+      Maghrib: ['sholatMaghrib', 'anim-sholat-maghrib'],
+      Isya: ['sholatIsya', 'anim-sholat-isya']
+    };
+    var cfg = map[namaWaktu] || ['mosque', 'anim-sholat-subuh'];
+    return window.Ikon(cfg[0], size || 18, cfg[1]);
+  };
+
+  /* Avatar Potret Resmi Bawaan (Bila Pegawai Belum Mengunggah Foto) */
+  window.avatarPegawaiSvg = function (nama) {
+    var bersih = String(nama || 'Pegawai').replace(/[^a-zA-Z\s]/g, '').trim();
+    var parts = bersih.split(/\s+/).filter(Boolean);
+    var inisial = ((parts[0] ? parts[0][0] : 'P') + (parts[1] ? parts[1][0] : '')).toUpperCase();
+    return svgUri(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 280">' +
+      '<defs><linearGradient id="av" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E3A5F"/><stop offset="100%" stop-color="#0B1528"/></linearGradient></defs>' +
+      '<rect width="240" height="280" fill="url(#av)"/>' +
+      '<circle cx="120" cy="96" r="44" fill="#38BDF8" fill-opacity="0.18" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="3"/>' +
+      '<path d="M44 252c10-46 42-72 76-72s66 26 76 72" fill="#38BDF8" fill-opacity="0.14" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="3"/>' +
+      '<text x="120" y="110" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="800" fill="#F8FAFC">' + inisial + '</text>' +
+      '</svg>'
+    );
   };
 })();
