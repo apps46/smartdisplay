@@ -51,7 +51,7 @@
   }
 
   /* ---------- Kompresi Gambar Client-Side via Canvas (Maks 1920x1080, < 1.5 MB) ---------- */
-  function kompresGambar(file, maxW, maxH) {
+  function kompresGambar(file, maxW, maxH, jagaTransparan) {
     maxW = maxW || 1920;
     maxH = maxH || 1080;
     return new Promise(function (resolve, reject) {
@@ -73,8 +73,9 @@
           cv.height = ch;
           var ctx = cv.getContext('2d');
           ctx.drawImage(img, 0, 0, cw, ch);
-          var mimeOut = file.type === 'image/png' && cw <= 600 ? 'image/png' : 'image/jpeg';
-          resolve(cv.toDataURL(mimeOut, 0.82));
+          var pakaiPng = jagaTransparan || ((file.type === 'image/png' || file.type === 'image/webp') && cw <= 800);
+          var mimeOut = pakaiPng ? 'image/png' : 'image/jpeg';
+          resolve(pakaiPng ? cv.toDataURL('image/png') : cv.toDataURL(mimeOut, 0.84));
         };
         img.src = reader.result;
       };
@@ -506,12 +507,13 @@
           }).join('')
         : '<div style="color:#94A3B8;font-size:13.5px;padding:12px 0">Belum ada jadwal kegiatan hari ini.</div>';
 
+      var urlLogoTv = cfg.URL_Logo ? normalisasiUrlGambar(cfg.URL_Logo) : '';
       root.innerHTML =
         '<div class="tv-screen">' +
           '<header class="tv-header">' +
             '<div class="tv-brand">' +
-              '<div class="tv-logo-box">' +
-                (cfg.URL_Logo ? '<img src="' + esc(cfg.URL_Logo) + '" alt="Logo Instansi">' : Ikon('building', 26)) +
+              '<div class="tv-logo-box ' + (urlLogoTv ? 'has-logo' : '') + '" id="tvLogoWrap">' +
+                (urlLogoTv ? '<img id="tvLogoImg" src="' + esc(urlLogoTv) + '" alt="Logo Instansi">' : Ikon('building', 30)) +
               '</div>' +
               '<div class="tv-brand-txt">' +
                 '<div class="tv-eyebrow">' + esc(cfg.Subjudul_Instansi || 'INSTANSI') + '</div>' +
@@ -558,9 +560,25 @@
 
           '<footer class="tv-ticker" style="--ticker-dur:' + durTicker + ';--ticker-size:' + sizeTicker + '">' +
             '<span class="ticker-badge">' + Ikon('megaphone', 15) + ' INFO TERKINI</span>' +
-            '<div class="ticker-track-wrap"><div class="ticker-track">' + pesanTicker + '<span class="ticker-sep">✦</span>' + pesanTicker + '</div></div>' +
+            '<div class="ticker-track-wrap">' +
+              '<div class="ticker-track">' +
+                '<span class="ticker-half">' + pesanTicker + '<span class="ticker-sep">✦</span></span>' +
+                '<span class="ticker-half" aria-hidden="true">' + pesanTicker + '<span class="ticker-sep">✦</span></span>' +
+              '</div>' +
+            '</div>' +
           '</footer>' +
         '</div>';
+
+      var logoImgEl = document.getElementById('tvLogoImg');
+      if (logoImgEl) {
+        logoImgEl.onerror = function () {
+          var lw = document.getElementById('tvLogoWrap');
+          if (lw) {
+            lw.classList.remove('has-logo');
+            lw.innerHTML = Ikon('building', 30);
+          }
+        };
+      }
 
       var btnFull = document.getElementById('btnTvFull');
       if (btnFull) {
@@ -667,7 +685,7 @@
       if (s.Tipe_Media === 'Video_YouTube') {
         var ytId = ekstrakYoutubeId(s.URL_Media);
         mediaHtml = ytId
-          ? '<iframe class="tv-slide-iframe" src="https://www.youtube.com/embed/' + encodeURIComponent(ytId) + '?autoplay=1&mute=1&controls=0&loop=1&playlist=' + encodeURIComponent(ytId) + '&rel=0" allow="autoplay; encrypted-media" allowfullscreen title="' + esc(s.Judul) + '"></iframe>'
+          ? '<iframe class="tv-slide-iframe" src="https://www.youtube.com/embed/' + encodeURIComponent(ytId) + '?autoplay=1&mute=1&controls=0&loop=1&playlist=' + encodeURIComponent(ytId) + '&rel=0" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen title="' + esc(s.Judul) + '"></iframe>'
           : '<div class="tv-slide-text"><h2>' + esc(s.Judul) + '</h2><p>ID Video YouTube tidak valid.</p></div>';
       } else if (s.Tipe_Media === 'Video_Drive') {
         var drvId = ekstrakDriveId(s.URL_Media);
@@ -1500,6 +1518,7 @@
               '</div>' +
               '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
                 '<button type="button" class="btn" id="btnExcelPegawai">' + Ikon('download', 16) + ' Unduh Excel</button>' +
+                '<button type="button" class="btn" id="btnPdfPegawai">' + Ikon('printer', 16) + ' Cetak PDF</button>' +
                 '<button type="button" class="btn btn-primary" id="btnTambahPegawai">' + Ikon('plus', 17) + ' Tambah Pegawai</button>' +
               '</div>' +
             '</div>' +
@@ -1519,9 +1538,10 @@
             }
             tb.innerHTML = rows.map(function (p) {
               var fSrc = p.URL_Foto ? normalisasiUrlGambar(p.URL_Foto) : window.avatarPegawaiSvg(p.Nama_Pegawai);
+              var fbSrc = window.avatarPegawaiSvg(p.Nama_Pegawai);
               return (
                 '<tr data-pid="' + esc(p.ID_Pegawai) + '">' +
-                  '<td><div style="width:46px;height:54px;border-radius:8px;overflow:hidden;border:1px solid var(--adm-border);background:#0B1528"><img src="' + esc(fSrc) + '" alt="' + esc(p.Nama_Pegawai) + '" style="width:100%;height:100%;object-fit:cover"></div></td>' +
+                  '<td><div style="width:48px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--adm-border);background:#0B1528"><img src="' + esc(fSrc) + '" data-fb="' + esc(fbSrc) + '" alt="' + esc(p.Nama_Pegawai) + '" style="width:100%;height:100%;object-fit:cover;object-position:center top"></div></td>' +
                   '<td><b style="display:block">' + esc(p.Nama_Pegawai) + '</b><small class="mono" style="color:var(--amber)">' + (p.NIP ? 'NIP. ' + esc(p.NIP) : 'Tanpa NIP') + '</small></td>' +
                   '<td>' + esc(p.Jabatan) + '</td>' +
                   '<td>' +
@@ -1586,6 +1606,15 @@
             });
             unduhExcel('Daftar_Pegawai_SmartDisplay', 'Rekap Data Pegawai & Kehadiran SmartDisplay', ['ID', 'Nama Pegawai', 'NIP', 'Jabatan', 'Kehadiran', 'Tampil TV'], rows);
           };
+          ctx.el.querySelector('#btnPdfPegawai').onclick = function () {
+            var rows = filterPeg().map(function (p) {
+              return [p.Nama_Pegawai, p.NIP || '-', p.Jabatan, labelStatusPegawai(p.Status_Hadir), p.Status_Tampil !== 'FALSE' ? 'Tampil' : 'Nonaktif'];
+            });
+            cetakPdfLaporan('Laporan Data Pegawai & Kehadiran SmartDisplay', 'Daftar profil pegawai dan status kehadiran layanan', ['Nama Pegawai', 'NIP', 'Jabatan', 'Status Kehadiran', 'Tampil TV'], rows);
+          };
+          ctx.el.querySelectorAll('#tbodyPegawai img[data-fb]').forEach(function (im) {
+            im.onerror = function () { im.onerror = null; im.src = im.getAttribute('data-fb'); };
+          });
 
           var tbP = ctx.el.querySelector('#tbodyPegawai');
           tbP.onclick = function (e) {
@@ -1660,9 +1689,10 @@
               '<form id="formSandiMudah" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">' +
                 '<div class="form-field" style="flex:1;min-width:240px">' +
                   '<label for="inpSandiMudah">Ketik Password / PIN Baru yang Mudah Diingat (Min. 4 Karakter)</label>' +
-                  '<input id="inpSandiMudah" type="text" class="inp" placeholder="Contoh: mataraman2026 atau 123456" minlength="4" required>' +
+                  '<input id="inpSandiMudah" type="text" class="inp" placeholder="' + (adaPin ? 'Ketik password baru bila ingin mengganti sandi mudah saat ini…' : 'Contoh: mataraman2026 atau 123456') + '" minlength="4" required>' +
                 '</div>' +
                 '<button type="submit" class="btn btn-amber" id="btnSimpanPin">' + Ikon('key', 16) + ' Simpan Password Mudah Diingat</button>' +
+                (adaPin ? '<button type="button" class="btn btn-danger" id="btnHapusPin">Nonaktifkan Sandi Mudah</button>' : '') +
                 '<button type="button" class="btn" id="btnUbahSandi">' + Ikon('lock', 15) + ' Ubah Sandi Utama</button>' +
               '</form>' +
             '</section>' +
@@ -1672,17 +1702,17 @@
               '<section class="card">' +
                 '<div class="sec-head">' +
                   '<span class="kpi-ic cyan">' + Ikon('image', 20) + '</span>' +
-                  '<div><h2>Upload Logo Instansi &amp; Pengaturan Running Text</h2><small>Pasang logo resmi pada pojok kiri atas TV serta atur kecepatan dan ukuran huruf teks berjalan</small></div>' +
+                  '<div><h2>Upload Logo Instansi &amp; Pengaturan Running Text</h2><small>Logo tampil besar, utuh, dan tidak terpotong pada pojok kiri atas layar TV</small></div>' +
                 '</div>' +
 
-                '<div style="display:grid;grid-template-columns:minmax(250px,1fr) 2fr;gap:18px;align-items:center;padding:16px;border-radius:12px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:18px">' +
-                  '<div style="display:flex;align-items:center;gap:14px">' +
-                    '<div class="tv-logo-box" style="width:68px;height:68px;border-radius:16px" id="boxLogoPrev">' +
-                      (cfg.URL_Logo ? '<img src="' + esc(normalisasiUrlGambar(cfg.URL_Logo)) + '" alt="Logo">' : Ikon('building', 30)) +
+                '<div style="display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:18px;align-items:center;padding:16px;border-radius:12px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:18px">' +
+                  '<div style="display:flex;align-items:center;gap:16px">' +
+                    '<div class="adm-logo-preview" id="boxLogoPrev">' +
+                      (cfg.URL_Logo ? '<img src="' + esc(normalisasiUrlGambar(cfg.URL_Logo)) + '" alt="Logo">' : Ikon('building', 34)) +
                     '</div>' +
                     '<div>' +
-                      '<b style="font-size:14.5px;display:block" id="txtNamaLogo">' + (cfg.URL_Logo ? 'Logo Instansi Aktif ✓' : 'Belum Ada Logo Kustom') + '</b>' +
-                      '<small style="font-size:12px;color:var(--adm-muted)">Mendukung PNG transparan, JPG, WebP</small>' +
+                      '<b style="font-size:14.5px;display:block" id="txtNamaLogo">' + (cfg.URL_Logo ? 'Logo Instansi Aktif ✓ (Tampil Utuh & Besar)' : 'Belum Ada Logo Kustom') + '</b>' +
+                      '<small style="font-size:12px;color:var(--adm-muted)">Mendukung PNG transparan, JPG, WebP (tanpa terpotong)</small>' +
                     '</div>' +
                   '</div>' +
                   '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;align-items:center">' +
@@ -1690,7 +1720,8 @@
                       '<input type="file" id="fileLogo" accept="image/*" hidden>' +
                       Ikon('upload', 16) + ' Upload Logo Instansi' +
                     '</label>' +
-                    '<input id="inpUrlLogoManual" class="inp" style="max-width:260px" placeholder="Atau tempel URL logo…" value="' + esc(cfg.URL_Logo || '') + '">' +
+                    (cfg.URL_Logo ? '<button type="button" class="btn btn-sm" id="btnResetLogo">Reset Logo</button>' : '') +
+                    '<input id="inpUrlLogoManual" class="inp" style="max-width:250px" placeholder="Atau tempel URL logo…" value="' + esc((cfg.URL_Logo && cfg.URL_Logo.indexOf('data:') !== 0) ? cfg.URL_Logo : '') + '">' +
                   '</div>' +
                 '</div>' +
 
@@ -1854,6 +1885,30 @@
             });
           };
 
+          var btnHapusPin = ctx.el.querySelector('#btnHapusPin');
+          if (btnHapusPin) {
+            btnHapusPin.onclick = function () {
+              if (!confirm('Nonaktifkan sandi mudah diingat? (Sandi utama Anda tetap aktif).')) return;
+              T('auth.hapusSandiTambahan', {}, { sesudah: [['pengaturan.get', {}]] })
+                .then(function (r) {
+                  Toast.tampil((r && r.pesan) || 'Sandi mudah dinonaktifkan.', 'info');
+                  AppRouter.muatUlang();
+                }).catch(function (er) { Toast.tampil(er.message, 'err'); });
+            };
+          }
+
+          var hapusLogoFlag = false;
+          var btnResetLogo = ctx.el.querySelector('#btnResetLogo');
+          if (btnResetLogo) {
+            btnResetLogo.onclick = function () {
+              hapusLogoFlag = true;
+              logoBase64Pending = '';
+              ctx.el.querySelector('#inpUrlLogoManual').value = '';
+              ctx.el.querySelector('#boxLogoPrev').innerHTML = Ikon('building', 34);
+              ctx.el.querySelector('#txtNamaLogo').textContent = 'Logo akan direset (Klik Simpan)';
+            };
+          }
+
           function perbaruiPilihanTema(idBaru) {
             temaTerpilih = idBaru;
             ctx.el.querySelector('#lblTemaAktif').textContent = 'Tema terpilih: ' + idBaru;
@@ -1885,11 +1940,12 @@
           ctx.el.querySelector('#fileLogo').onchange = function (e) {
             var f = e.target.files && e.target.files[0];
             if (!f) return;
-            kompresGambar(f, 450, 450).then(function (b64) {
+            kompresGambar(f, 640, 640, true).then(function (b64) {
+              hapusLogoFlag = false;
               logoBase64Pending = b64;
               ctx.el.querySelector('#boxLogoPrev').innerHTML = '<img src="' + b64 + '" alt="Logo">';
               ctx.el.querySelector('#txtNamaLogo').textContent = f.name + ' (Klik Simpan untuk menerapkan)';
-              Toast.tampil('Logo siap disimpan. Klik tombol Simpan Pengaturan.', 'info');
+              Toast.tampil('Logo siap disimpan (transparansi & resolusi terjaga). Klik Simpan.', 'info');
             }).catch(function (er) { Toast.tampil(er.message, 'err'); });
           };
 
@@ -1936,7 +1992,7 @@
                 Nama_Instansi: ctx.el.querySelector('#inpNamaInstansi').value.trim(),
                 Subjudul_Instansi: ctx.el.querySelector('#inpSubInstansi').value.trim(),
                 Label_Display: ctx.el.querySelector('#inpLabelDisp').value.trim(),
-                URL_Logo: ctx.el.querySelector('#inpUrlLogoManual').value.trim(),
+                URL_Logo: hapusLogoFlag ? '' : (ctx.el.querySelector('#inpUrlLogoManual').value.trim() || cfg.URL_Logo || ''),
                 Interval_Sync_Menit: ctx.el.querySelector('#selIntervalSync').value,
                 Zona_Waktu: ctx.el.querySelector('#selZonaWaktu').value,
                 Kecepatan_Running_Text: kecepatanVal,
@@ -2470,6 +2526,14 @@
         var scrollY = window.scrollY;
         wadah.classList.remove('memuat-ulang');
         wadah.innerHTML = '';
+        if (API.perluUpdateBackend()) {
+          var ban = document.createElement('div');
+          ban.className = 'backend-update-banner';
+          ban.innerHTML =
+            '<b>⚠️ Perhatian: Server Google Apps Script Anda masih menjalankan versi lama (v' + esc(API.versiServer) + ').</b><br>' +
+            'Agar fitur <b>Simpan Password Mudah Diingat</b> dan <b>Tambah Profil Pegawai</b> tersimpan ke Google Sheets, perbarui berkas <code>.gs</code> di <b>script.google.com</b> (dari panduan instalasi), tekan <b>Ctrl+S</b>, lalu klik <b>Deploy → Kelola deployment → Ikon Pensil (Edit) → Versi: Versi baru → Deploy</b>.';
+          wadah.appendChild(ban);
+        }
         wadah.appendChild(buf);
         if (opsi.jagaScroll) window.scrollTo(0, scrollY);
       }).catch(function (er) {

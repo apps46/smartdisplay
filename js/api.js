@@ -180,6 +180,15 @@
     .split(/\s+/)
     .forEach(function (a) { BACA[a] = 1; });
 
+  function pesanGalatRamah(er, versiSrv) {
+    var code = (er && er.code) || 'SERVER';
+    var msg = (er && er.message) || 'Terjadi kesalahan.';
+    if (code === 'NOT_FOUND' || /tidak dikenal/i.test(msg)) {
+      msg = 'Backend Apps Script masih menjalankan versi lama (v' + (versiSrv || '1.0.0') + '). Buka script.google.com, perbarui berkas .gs, lalu klik: Deploy → Kelola deployment → Ikon Pensil (Edit) → Versi: Versi baru → Deploy.';
+    }
+    return new ApiError(code, msg, er && er.fields);
+  }
+
   /* ---------- Klien API (POST text/plain Tanpa Preflight CORS) ---------- */
   var API = {
     token: '',
@@ -188,6 +197,10 @@
     versiServer: '',
     isDemo: apakahModeDemo,
     url: ambilGasUrl,
+    perluUpdateBackend: function () {
+      if (apakahModeDemo() || !this.versiServer || this.versiServer.indexOf('demo') >= 0) return false;
+      return this.versiServer < '1.2.0';
+    },
     panggil: function (action, payload, o) {
       o = o || {};
       var self = this;
@@ -214,7 +227,7 @@
           if (er.code === 'AUTH_REQUIRED' && action !== 'auth.login') {
             Sesi.berakhir(er.message);
           }
-          throw new ApiError(er.code, er.message, er.fields);
+          throw pesanGalatRamah(er, self.versiServer);
         }
 
         if (!BACA[action] && action !== 'batch' && action !== 'auth.login') {
@@ -334,7 +347,6 @@
           var cadangan = TVStorage.ambil();
           if (cadangan) return cadangan;
         }
-        if (latar) return null;
         throw er;
       });
       this.inflight[k] = pr;
@@ -372,7 +384,7 @@
               if (r.ok) x.ok(r.data);
               else {
                 if (r.error && r.error.code === 'AUTH_REQUIRED') Sesi.berakhir(r.error.message);
-                x.gagal(new ApiError((r.error || {}).code, (r.error || {}).message));
+                x.gagal(pesanGalatRamah(r.error || {}, API.versiServer));
               }
             });
           }, function (er) {
@@ -414,7 +426,7 @@
         (daftar || []).forEach(function (x) {
           var k = self.kunci(x[0], x[1] || {});
           if (!self.c[k] && !self.inflight[k]) {
-            self._jaringan(x[0], x[1] || {}, k, true);
+            self._jaringan(x[0], x[1] || {}, k, true).catch(function () {});
           }
         });
       };
