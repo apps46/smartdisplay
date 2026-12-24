@@ -63,6 +63,7 @@
         Kecepatan_Running_Text: 'Normal',
         Ukuran_Running_Text: 'Besar',
         Sholat_Aktif: 'TRUE',
+        Suara_Adzan_Aktif: 'TRUE',
         Kota_Jadwal_Sholat: '2103',
         Nama_Kota_Sholat: 'Kab. Banjar',
         Durasi_Countdown_Detik: '60',
@@ -240,6 +241,9 @@
       kotaNama: cfg.Nama_Kota_Sholat || 'Kab. Banjar',
       zona: cfg.Zona_Waktu || 'WITA',
       aktif: cfg.Sholat_Aktif === 'TRUE',
+      suaraAdzan: cfg.Suara_Adzan_Aktif !== undefined && cfg.Suara_Adzan_Aktif !== ''
+        ? String(cfg.Suara_Adzan_Aktif).toUpperCase() !== 'FALSE'
+        : String(cfg.Durasi_Masuk_Waktu_Detik || '').toUpperCase().indexOf('MUTE') < 0,
       countdownDetik: Math.max(10, parseInt(cfg.Durasi_Countdown_Detik || '60', 10) || 60),
       adzanDetik: Math.max(15, parseInt(cfg.Durasi_Masuk_Waktu_Detik || '120', 10) || 120),
       temaWallpaper: cfg.Tema_Wallpaper_Sholat || 'masjid_malam',

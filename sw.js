@@ -1,15 +1,15 @@
 /* sw.js — Service Worker Aset Statis SmartDisplay (API GAS tidak pernah di-cache SW) */
-var CACHE_NAME = 'smartdisplay-static-v1.2.2';
+var CACHE_NAME = 'smartdisplay-static-v1.2.3';
 var ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=1.2.2',
-  './js/config.js?v=1.2.2',
-  './js/ikon.js?v=1.2.2',
-  './js/demo.js?v=1.2.2',
-  './js/api.js?v=1.2.2',
-  './js/app.js?v=1.2.2'
+  './css/style.css?v=1.2.3',
+  './js/config.js?v=1.2.3',
+  './js/ikon.js?v=1.2.3',
+  './js/demo.js?v=1.2.3',
+  './js/api.js?v=1.2.3',
+  './js/app.js?v=1.2.3'
 ];
 
 self.addEventListener('install', function (e) {
@@ -35,8 +35,14 @@ self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
-  /* Jangan pernah meng-cache endpoint API Google Apps Script atau API eksternal */
-  if (url.hostname.indexOf('script.google.com') >= 0 || url.hostname.indexOf('googleusercontent.com') >= 0) {
+  /* Jangan pernah meng-cache endpoint API Google Apps Script, streaming audio Range, atau API eksternal */
+  if (
+    req.headers.get('range') ||
+    url.pathname.indexOf('/audio/') >= 0 ||
+    /\.m4a$|\.mp3$/i.test(url.pathname) ||
+    url.hostname.indexOf('script.google.com') >= 0 ||
+    url.hostname.indexOf('googleusercontent.com') >= 0
+  ) {
     return;
   }
   if (req.mode === 'navigate') {

@@ -150,17 +150,212 @@
   }
 
   /* ============================================================================
-     MESIN PENGINGAT WAKTU SHOLAT (HITUNG MUNDUR 1 MENIT & SAAT MASUK WAKTU)
+     MESIN PENGINGAT WAKTU SHOLAT, PEMUTAR SUARA ADZAN, & ANIMASI KALIGRAFI
      ============================================================================ */
   var URUTAN_SHOLAT = ['Subuh', 'Dzuhur', 'Ashar', 'Maghrib', 'Isya'];
+
+  /* Lafadz Adzan tersinkronisasi presisi dengan timestamp berkas audio/adzan.m4a (03:28) */
+  var LAFADZ_ADZAN = [
+    { mulai: 0, arab: 'اللّٰهُ أَكْبَرُ اللّٰهُ أَكْبَرُ', latin: 'Allāhu Akbar, Allāhu Akbar', arti: 'Allah Maha Besar, Allah Maha Besar' },
+    { mulai: 36, arab: 'أَشْهَدُ أَنْ لَا إِلٰهَ إِلَّا اللّٰهُ', latin: 'Asyhadu an lā ilāha illallāh', arti: 'Aku bersaksi bahwa tiada Tuhan selain Allah' },
+    { mulai: 73, arab: 'أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللّٰهِ', latin: 'Asyhadu anna Muḥammadar Rasūlullāh', arti: 'Aku bersaksi bahwa Nabi Muhammad adalah utusan Allah' },
+    { mulai: 119, arab: 'حَيَّ عَلَى الصَّلَاةِ', latin: 'Ḥayya ‘alaṣ-ṣalāh', arti: 'Marilah menunaikan ibadah sholat' },
+    { mulai: 151, arab: 'حَيَّ عَلَى الْفَلَاحِ', latin: 'Ḥayya ‘alal-falāḥ', arti: 'Marilah menuju kemenangan & kebahagiaan' },
+    { mulai: 186, arab: 'اللّٰهُ أَكْبَرُ اللّٰهُ أَكْبَرُ', latin: 'Allāhu Akbar, Allāhu Akbar', arti: 'Allah Maha Besar, Allah Maha Besar' },
+    { mulai: 198, arab: 'لَا إِلٰهَ إِلَّا اللّٰهُ', latin: 'Lā ilāha illallāh', arti: 'Tiada Tuhan selain Allah' }
+  ];
+
+  function apakahSuaraAdzanAktif(cfg) {
+    if (!cfg) return true;
+    if (cfg.Suara_Adzan_Aktif !== undefined && cfg.Suara_Adzan_Aktif !== '') {
+      return String(cfg.Suara_Adzan_Aktif).toUpperCase() !== 'FALSE';
+    }
+    return String(cfg.Durasi_Masuk_Waktu_Detik || '').toUpperCase().indexOf('MUTE') < 0;
+  }
+
+  function formatMmSs(detik) {
+    var d = Math.max(0, Math.floor(Number(detik) || 0));
+    return String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0');
+  }
+
+  var AdzanAudio = {
+    el: null,
+    durasi: 208.6,
+    aktifKey: '',
+    diblokir: false,
+    sudahUnlock: false,
+    selesaiKey: '',
+    siapkan: function () {
+      var self = this;
+      if (this.el) return this.el;
+      try {
+        var a = new Audio('./audio/adzan.m4a');
+        a.preload = 'metadata';
+        a.onloadedmetadata = function () {
+          if (a.duration && isFinite(a.duration) && a.duration > 15) {
+            self.durasi = a.duration;
+          }
+        };
+        a.onplay = function () { self.diblokir = false; };
+        a.onended = function () {
+          var k = self.aktifKey;
+          self.selesaiKey = k;
+          self.aktifKey = '';
+          setTimeout(function () {
+            if (SholatEngine.simulasi && k === 'SIMULASI') {
+              SholatEngine.tutupSimulasi();
+            } else if (k) {
+              SholatEngine.terakhirDitutupKey = k;
+              SholatEngine.tick((TVView.bundle && TVView.bundle.sholat) || null);
+            }
+          }, 1600);
+        };
+        this.el = a;
+      } catch (e) {}
+      return this.el;
+    },
+    bukaKunciInteraksi: function () {
+      if (this.sudahUnlock) return;
+      var a = this.siapkan();
+      if (!a) return;
+      /* Jangan ganggu bila adzan sedang berkumandang */
+      if (this.aktifKey && !a.paused) {
+        this.sudahUnlock = true;
+        return;
+      }
+      var self = this;
+      try {
+        a.muted = true;
+        var p = a.play();
+        if (p && p.then) {
+          p.then(function () {
+            if (!self.aktifKey) {
+              a.pause();
+              a.currentTime = 0;
+            }
+            a.muted = false;
+            self.sudahUnlock = true;
+          }).catch(function () { a.muted = false; });
+        } else {
+          a.muted = false;
+          this.sudahUnlock = true;
+        }
+      } catch (e) { a.muted = false; }
+    },
+    putar: function (keyUnik, offsetDetik) {
+      var self = this;
+      var a = this.siapkan();
+      if (!a) return;
+      if (this.selesaiKey === keyUnik) return;
+      if (this.aktifKey === keyUnik && !a.paused) return;
+
+      var gantiKey = this.aktifKey !== keyUnik;
+      this.aktifKey = keyUnik;
+      a.muted = false;
+      a.volume = 1;
+      try {
+        var off = Math.max(0, Number(offsetDetik) || 0);
+        if (off > 3 && off < (this.durasi - 3) && Math.abs((a.currentTime || 0) - off) > 3) {
+          a.currentTime = off;
+        } else if (gantiKey || off <= 3 || a.ended) {
+          a.currentTime = 0;
+        }
+      } catch (e) {}
+
+      var pr = a.play();
+      if (pr && pr.catch) {
+        pr.then(function () {
+          self.diblokir = false;
+          self.sudahUnlock = true;
+          var btnUn = document.getElementById('btnUnmuteAdzan');
+          if (btnUn) btnUn.hidden = true;
+        }).catch(function () {
+          self.diblokir = true;
+          var btnUn = document.getElementById('btnUnmuteAdzan');
+          if (btnUn) btnUn.hidden = false;
+        });
+      }
+    },
+    paksaBunyiKlik: function () {
+      var a = this.siapkan();
+      if (!a || !this.aktifKey) return;
+      var self = this;
+      a.muted = false;
+      a.volume = 1;
+      a.play().then(function () {
+        self.diblokir = false;
+        self.sudahUnlock = true;
+        var btnUn = document.getElementById('btnUnmuteAdzan');
+        if (btnUn) btnUn.hidden = true;
+      }).catch(function () {});
+    },
+    henti: function () {
+      this.aktifKey = '';
+      this.diblokir = false;
+      if (!this.el) return;
+      try {
+        this.el.pause();
+        this.el.currentTime = 0;
+      } catch (e) {}
+    }
+  };
+
+  /* Unlock izin audio browser otomatis pada klik/sentuhan pertama di mana saja */
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function () { AdzanAudio.bukaKunciInteraksi(); }, { passive: true });
+  });
+
+  function ambilLafadzSaatIni(detikBerjalan, denganSuara, namaSholat) {
+    if (!denganSuara) {
+      var daftarPesan = [
+        { arab: 'حَيَّ عَلَى الصَّلَاةِ • حَيَّ عَلَى الْفَلَاحِ', latin: 'Telah Masuk Waktu Sholat ' + namaSholat, arti: 'Mari menunaikan ibadah sholat tepat pada waktunya dengan khusyuk.' },
+        { arab: 'إِنَّ الصَّلَاةَ كَانَتْ عَلَى الْمُؤْمِنِينَ كِتَابًا مَوْقُوتًا', latin: 'QS. An-Nisa: 103', arti: 'Sesungguhnya sholat itu adalah kewajiban yang ditentukan waktunya atas orang-orang beriman.' },
+        { arab: 'اللّٰهُمَّ رَبَّ هٰذِهِ الدَّعْوَةِ التَّامَّةِ', latin: 'Doa Memasuki Waktu Sholat', arti: 'Semoga Allah senantiasa melimpahkan keberkahan dan keselamatan bagi kita semua.' }
+      ];
+      return daftarPesan[Math.floor(Math.max(0, detikBerjalan) / 7) % daftarPesan.length];
+    }
+    var aktif = LAFADZ_ADZAN[0];
+    for (var i = 0; i < LAFADZ_ADZAN.length; i++) {
+      if (detikBerjalan >= LAFADZ_ADZAN[i].mulai) aktif = LAFADZ_ADZAN[i];
+    }
+    return aktif;
+  }
+
+  function bangunPartikelAdzanHtml() {
+    var titik = [
+      [8, 6, 10, 0, 18], [16, 4, 13, -3, -16], [25, 7, 9, -6, 22], [34, 5, 12, -2, -20],
+      [44, 6, 11, -8, 15], [56, 5, 14, -4, -18], [66, 7, 10, -1, 24], [75, 4, 12, -5, -14],
+      [84, 6, 9, -7, 16], [92, 5, 11, -2.5, -22]
+    ];
+    return '<div class="adzan-particles" aria-hidden="true">' +
+      titik.map(function (p) {
+        return '<i class="adzan-mote" style="--x:' + p[0] + '%;--sz:' + p[1] + 'px;--dur:' + p[2] + 's;--del:' + p[3] + 's;--dx:' + p[4] + 'px"></i>';
+      }).join('') +
+    '</div>';
+  }
+
+  function bangunMandalaAdzanSvg() {
+    return (
+      '<svg class="adzan-mandala-svg" viewBox="0 0 260 260" fill="none" aria-hidden="true">' +
+        '<circle cx="130" cy="130" r="122" stroke="rgba(251,191,36,0.28)" stroke-width="1" stroke-dasharray="4 7"/>' +
+        '<rect x="44" y="44" width="172" height="172" rx="14" stroke="rgba(52,211,153,0.26)" stroke-width="1.2"/>' +
+        '<rect x="44" y="44" width="172" height="172" rx="14" transform="rotate(45 130 130)" stroke="rgba(251,191,36,0.26)" stroke-width="1.2"/>' +
+      '</svg>'
+    );
+  }
+
   var SholatEngine = {
     simulasi: null,
     terakhirDitutupKey: '',
+    lafadzIdxTerakhir: '',
     hitungBerikutnya: function (sholatData, nowDate) {
       if (!sholatData || !sholatData.waktu) return null;
       var d = nowDate || new Date();
       var detikSkrg = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
       var pertama = null;
+      var cfg = (TVView && TVView.bundle && TVView.bundle.pengaturan) || {};
+      var suaraOn = sholatData.suaraAdzan !== undefined ? !!sholatData.suaraAdzan : apakahSuaraAdzanAktif(cfg);
+      var durAdzan = suaraOn ? (Math.ceil(AdzanAudio.durasi || 209) + 2) : (sholatData.adzanDetik || 120);
       for (var i = 0; i < URUTAN_SHOLAT.length; i++) {
         var nm = URUTAN_SHOLAT[i];
         var jam = sholatData.waktu[nm];
@@ -168,24 +363,34 @@
         if (!m) continue;
         var targetDetik = parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60;
         if (!pertama) pertama = { nama: nm, jam: jam, selisih: targetDetik + 86400 - detikSkrg };
-        if (targetDetik >= detikSkrg - (sholatData.adzanDetik || 120)) {
+        if (targetDetik >= detikSkrg - durAdzan) {
           return { nama: nm, jam: jam, targetDetik: targetDetik, selisih: targetDetik - detikSkrg };
         }
       }
       return pertama;
     },
     mulaiSimulasi: function (sholatCfg) {
-      var dur = (sholatCfg && Number(sholatCfg.countdownDetik)) || 60;
+      AdzanAudio.siapkan();
+      AdzanAudio.henti();
+      AdzanAudio.selesaiKey = '';
+      var dur = (sholatCfg && sholatCfg.countdownDetik != null) ? Number(sholatCfg.countdownDetik) : 60;
+      var suaraOn = sholatCfg && sholatCfg.suaraAdzan !== undefined ? !!sholatCfg.suaraAdzan : true;
+      var durAdzanSim = suaraOn
+        ? (Math.ceil(AdzanAudio.durasi || 209) + 3)
+        : Math.max(15, Number((sholatCfg && sholatCfg.adzanDetik) || 30));
       var now = Date.now();
+      var nextInfo = this.hitungBerikutnya(sholatCfg, new Date()) || { nama: 'Dzuhur', jam: '12:24' };
       this.simulasi = {
-        nama: (this.hitungBerikutnya(sholatCfg, new Date()) || { nama: 'Dzuhur' }).nama,
-        jam: (this.hitungBerikutnya(sholatCfg, new Date()) || { jam: '12:05' }).jam,
+        nama: nextInfo.nama,
+        jam: nextInfo.jam,
         zona: (sholatCfg && sholatCfg.zona) || 'WITA',
-        waktu: (sholatCfg && sholatCfg.waktu) || { Subuh: '04:42', Dzuhur: '12:05', Ashar: '15:18', Maghrib: '18:12', Isya: '19:24' },
+        waktu: (sholatCfg && sholatCfg.waktu) || { Subuh: '04:50', Dzuhur: '12:24', Ashar: '15:50', Maghrib: '18:33', Isya: '19:48' },
         mulaiMs: now,
         targetMs: now + dur * 1000,
-        selesaiMs: now + (dur + 12) * 1000,
-        countdownDetik: dur,
+        selesaiMs: now + (dur + durAdzanSim) * 1000,
+        countdownDetik: Math.max(1, dur),
+        adzanDetik: durAdzanSim,
+        suaraAdzan: suaraOn,
         temaWallpaper: (sholatCfg && sholatCfg.temaWallpaper) || 'masjid_malam',
         urlWallpaperKustom: (sholatCfg && sholatCfg.urlWallpaperKustom) || ''
       };
@@ -193,9 +398,12 @@
     },
     tutupSimulasi: function () {
       this.simulasi = null;
+      this.lafadzIdxTerakhir = '';
+      AdzanAudio.henti();
       var ov = document.getElementById('sholatOverlay');
       if (ov) {
         ov.hidden = true;
+        ov.classList.remove('fase-masuk');
         ov.innerHTML = '';
         ov.dataset.mode = '';
       }
@@ -206,10 +414,12 @@
     tick: function (sholatData) {
       var ov = document.getElementById('sholatOverlay');
       if (!ov) return;
+      AdzanAudio.siapkan();
 
       var state = null;
       var now = new Date();
       var nowMs = now.getTime();
+      var cfgPub = (typeof TVView !== 'undefined' && TVView.bundle && TVView.bundle.pengaturan) || {};
 
       if (this.simulasi) {
         if (nowMs >= this.simulasi.selesaiMs) {
@@ -219,18 +429,26 @@
         var sisaSim = Math.ceil((this.simulasi.targetMs - nowMs) / 1000);
         state = {
           isSim: true,
+          keyUnik: 'SIMULASI',
           nama: this.simulasi.nama,
           jam: this.simulasi.jam,
           zona: this.simulasi.zona,
           waktu: this.simulasi.waktu,
           sisaDetik: sisaSim,
+          elapsedAdzan: Math.max(0, (nowMs - this.simulasi.targetMs) / 1000),
           totalCountdown: this.simulasi.countdownDetik,
+          totalAdzan: this.simulasi.adzanDetik,
+          suaraAdzan: this.simulasi.suaraAdzan,
           bg: window.ambilWallpaperUrl(this.simulasi.temaWallpaper, this.simulasi.urlWallpaperKustom)
         };
       } else if (sholatData && sholatData.aktif && sholatData.waktu) {
         var detikSkrg = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
         var cd = sholatData.countdownDetik || 60;
-        var adz = sholatData.adzanDetik || 120;
+        var suaraOnLive = sholatData.suaraAdzan !== undefined ? !!sholatData.suaraAdzan : apakahSuaraAdzanAktif(cfgPub);
+        var adz = suaraOnLive
+          ? (Math.ceil(AdzanAudio.durasi || 209) + 2)
+          : (sholatData.adzanDetik || 120);
+
         for (var i = 0; i < URUTAN_SHOLAT.length; i++) {
           var nm = URUTAN_SHOLAT[i];
           var jm = sholatData.waktu[nm];
@@ -248,7 +466,10 @@
               zona: sholatData.zona || 'WITA',
               waktu: sholatData.waktu,
               sisaDetik: diff,
+              elapsedAdzan: Math.max(0, -diff),
               totalCountdown: cd,
+              totalAdzan: adz,
+              suaraAdzan: suaraOnLive,
               bg: window.ambilWallpaperUrl(sholatData.temaWallpaper, sholatData.urlWallpaperKustom)
             };
             break;
@@ -259,8 +480,11 @@
       if (!state) {
         if (!ov.hidden) {
           ov.hidden = true;
+          ov.classList.remove('fase-masuk');
           ov.innerHTML = '';
           ov.dataset.mode = '';
+          this.lafadzIdxTerakhir = '';
+          AdzanAudio.henti();
           TVView.lanjutkanMedia();
         }
         return;
@@ -268,19 +492,53 @@
 
       TVView.jedaMedia();
       var fase = state.sisaDetik > 0 ? 'countdown' : 'masuk';
-      var r = 108;
+
+      /* Kelola pemutaran berkas suara Adzan tepat setelah hitung mundur 1 menit selesai */
+      if (fase === 'masuk' && state.suaraAdzan) {
+        AdzanAudio.putar(state.keyUnik, state.isSim ? 0 : state.elapsedAdzan);
+      } else {
+        AdzanAudio.henti();
+      }
+
+      var durAudioAsli = Math.max(15, AdzanAudio.durasi || 208.6);
+      var posisiDetik = (fase === 'masuk' && state.suaraAdzan && AdzanAudio.el && !AdzanAudio.el.paused)
+        ? AdzanAudio.el.currentTime
+        : state.elapsedAdzan;
+      var totalDurMasuk = state.suaraAdzan ? durAudioAsli : state.totalAdzan;
+
+      var r = 104;
       var keliling = 2 * Math.PI * r;
-      var rasio = state.sisaDetik > 0 ? Math.max(0, Math.min(1, state.sisaDetik / state.totalCountdown)) : 1;
+      var rasio = fase === 'countdown'
+        ? Math.max(0, Math.min(1, state.sisaDetik / Math.max(1, state.totalCountdown)))
+        : Math.max(0.03, Math.min(1, posisiDetik / Math.max(1, totalDurMasuk)));
       var offset = keliling * (1 - rasio);
 
       var mm = String(Math.floor(Math.max(0, state.sisaDetik) / 60)).padStart(2, '0');
       var ss = String(Math.max(0, state.sisaDetik) % 60).padStart(2, '0');
       var teksTimer = fase === 'countdown' ? (mm + ':' + ss) : 'ADZAN';
+      var teksDurasiAdzan = state.suaraAdzan
+        ? ('🔊 ' + formatMmSs(posisiDetik) + ' / ' + formatMmSs(durAudioAsli))
+        : ('Sisa ' + formatMmSs(Math.max(0, totalDurMasuk - posisiDetik)));
 
-      if (ov.hidden || ov.dataset.mode !== fase + '_' + state.nama) {
+      var lafadz = ambilLafadzSaatIni(posisiDetik, state.suaraAdzan, state.nama);
+      var modeKey = fase + '_' + state.nama + '_' + (state.suaraAdzan ? 'on' : 'off');
+
+      if (ov.hidden || ov.dataset.mode !== modeKey) {
         ov.hidden = false;
-        ov.dataset.mode = fase + '_' + state.nama;
+        ov.dataset.mode = modeKey;
+        ov.classList.toggle('fase-masuk', fase === 'masuk');
         ov.style.backgroundImage = 'url("' + state.bg.replace(/"/g, '%22') + '")';
+        this.lafadzIdxTerakhir = lafadz.arab;
+
+        var eqBarsHtml = fase === 'masuk'
+          ? '<div class="adzan-eq ' + (state.suaraAdzan ? '' : 'diam') + '" aria-hidden="true">' +
+              [[13, 0.7, 0], [20, 0.55, 0.15], [16, 0.8, 0.3], [22, 0.6, 0.1], [18, 0.75, 0.25], [22, 0.5, 0.05], [15, 0.85, 0.2], [19, 0.65, 0.35], [12, 0.72, 0.12]].map(function (b) {
+                return '<i style="--eq-h:' + b[0] + 'px;--eq-d:' + b[1] + 's;--eq-dl:' + b[2] + 's"></i>';
+              }).join('') +
+            '</div>' +
+            '<div class="adzan-dur-chip" id="sholatAdzanDurTxt">' + esc(teksDurasiAdzan) + '</div>'
+          : '';
+
         var stripHtml = state.waktu
           ? '<div class="sholat-overlay-strip">' +
               URUTAN_SHOLAT.map(function (wNm) {
@@ -294,42 +552,87 @@
               }).join('') +
             '</div>'
           : '';
+
         ov.innerHTML =
+          (fase === 'masuk' ? bangunPartikelAdzanHtml() : '') +
           (state.isSim
             ? '<button type="button" class="sholat-close-sim" id="btnCloseSim">✕ Tutup Pratinjau</button>'
             : '') +
-          '<div>' +
-            '<div class="sholat-box">' +
-              '<span class="sholat-lantern left">' + Ikon('lantern', 34, 'anim-lantern-sway') + '</span>' +
-              '<span class="sholat-lantern right">' + Ikon('lantern', 34, 'anim-lantern-sway') + '</span>' +
-              '<div class="sholat-hero-emblem">' + window.IkonSholat(state.nama, 30) + '</div>' +
-              '<span class="sholat-pill">' + Ikon('mosque', 15) + ' PENGINGAT WAKTU SHOLAT</span>' +
+          '<div class="sholat-stage-wrap">' +
+            '<div class="sholat-box ' + (fase === 'masuk' ? 'is-adzan' : '') + '">' +
+              '<span class="sholat-lantern left">' + Ikon('lantern', 32, 'anim-lantern-sway') + '</span>' +
+              '<span class="sholat-lantern right">' + Ikon('lantern', 32, 'anim-lantern-sway') + '</span>' +
+              '<div class="sholat-hero-emblem">' + window.IkonSholat(state.nama, 28) + '</div>' +
+              '<span class="sholat-pill">' + Ikon(fase === 'masuk' && state.suaraAdzan ? 'volume' : 'mosque', 14) + ' ' +
+                (fase === 'masuk' ? (state.suaraAdzan ? 'ADZAN SEDANG BERKUMANDANG' : 'WAKTU SHOLAT TELAH TIBA') : 'PENGINGAT WAKTU SHOLAT') +
+              '</span>' +
               '<h1>' + (fase === 'countdown' ? 'Menuju Waktu Sholat ' : 'Telah Masuk Waktu Sholat ') + esc(state.nama) + '</h1>' +
-              '<div class="sholat-jam-target">' + Ikon('clock', 16) + ' ' + esc(state.jam) + ' ' + esc(state.zona) + '</div>' +
+              '<div class="sholat-jam-target">' + Ikon('clock', 15) + ' ' + esc(state.jam) + ' ' + esc(state.zona) + '</div>' +
               '<div class="sholat-ring-wrap">' +
-                '<svg class="sholat-ring-svg" width="250" height="250" viewBox="0 0 250 250">' +
-                  '<circle cx="125" cy="125" r="118" fill="none" stroke="rgba(245,158,11,0.22)" stroke-width="1.5" stroke-dasharray="6 8"/>' +
+                (fase === 'masuk'
+                  ? '<span class="adzan-ripple r1"></span><span class="adzan-ripple r2"></span>' + bangunMandalaAdzanSvg()
+                  : '') +
+                '<svg class="sholat-ring-svg" viewBox="0 0 250 250">' +
+                  '<circle cx="125" cy="125" r="116" fill="none" stroke="' + (fase === 'masuk' ? 'rgba(52,211,153,0.24)' : 'rgba(245,158,11,0.22)') + '" stroke-width="1.5" stroke-dasharray="6 8"/>' +
                   '<circle cx="125" cy="125" r="' + r + '" fill="none" stroke="rgba(42,63,95,0.55)" stroke-width="7"/>' +
                   '<circle id="sholatRingProg" cx="125" cy="125" r="' + r + '" fill="none" stroke="' + (fase === 'countdown' ? '#F59E0B' : '#10B981') + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + keliling.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '"/>' +
                 '</svg>' +
-                '<div id="sholatTimerTxt" class="sholat-timer ' + (fase === 'masuk' ? 'masuk' : '') + '">' + teksTimer + '</div>' +
+                '<div class="sholat-ring-center">' +
+                  '<div id="sholatTimerTxt" class="sholat-timer ' + (fase === 'masuk' ? 'masuk' : '') + '">' + teksTimer + '</div>' +
+                  eqBarsHtml +
+                '</div>' +
               '</div>' +
-              '<p class="sholat-msg">' +
-                (fase === 'countdown'
-                  ? 'Mari bersiap menunaikan ibadah sholat tepat waktu.'
-                  : 'Selamat menunaikan ibadah sholat ' + esc(state.nama) + '.') +
-              '</p>' +
+              (fase === 'countdown'
+                ? '<p class="sholat-msg">Mari bersiap menunaikan ibadah sholat tepat waktu.</p>'
+                : '<div class="adzan-lafadz-card" id="adzanLafadzBox">' +
+                    '<div class="adzan-arab" id="adzanArabTxt">' + esc(lafadz.arab) + '</div>' +
+                    '<div class="adzan-latin" id="adzanLatinTxt">' + esc(lafadz.latin) + '</div>' +
+                    '<div class="adzan-arti" id="adzanArtiTxt">' + esc(lafadz.arti) + '</div>' +
+                  '</div>' +
+                  (state.suaraAdzan
+                    ? '<button type="button" class="adzan-unmute-btn" id="btnUnmuteAdzan" ' + (AdzanAudio.diblokir ? '' : 'hidden') + '>' + Ikon('volume', 15) + ' Klik untuk Mengaktifkan Suara Adzan</button>'
+                    : '')) +
               stripHtml +
             '</div>' +
-            '<div class="sholat-foot-note"><i></i> Layar akan kembali otomatis setelah penanda waktu sholat selesai</div>' +
+            '<div class="sholat-foot-note"><i></i> ' +
+              (fase === 'masuk' && state.suaraAdzan
+                ? 'Layar akan kembali otomatis ke menu utama segera setelah kumandang adzan selesai'
+                : 'Layar akan kembali otomatis setelah penanda waktu sholat selesai') +
+            '</div>' +
           '</div>';
+
         var btnC = document.getElementById('btnCloseSim');
-        if (btnC) btnC.onclick = function () { SholatEngine.tutupSimulasi(); };
+        if (btnC) btnC.onclick = function (ev) { ev.stopPropagation(); SholatEngine.tutupSimulasi(); };
+        var btnUnm = document.getElementById('btnUnmuteAdzan');
+        if (btnUnm) btnUnm.onclick = function () { AdzanAudio.paksaBunyiKlik(); };
+        ov.onclick = function () {
+          if (AdzanAudio.diblokir) AdzanAudio.paksaBunyiKlik();
+        };
       } else {
         var elT = document.getElementById('sholatTimerTxt');
         var elR = document.getElementById('sholatRingProg');
+        var elDur = document.getElementById('sholatAdzanDurTxt');
+        var btnUn2 = document.getElementById('btnUnmuteAdzan');
         if (elT) elT.textContent = teksTimer;
         if (elR) elR.setAttribute('stroke-dashoffset', offset.toFixed(1));
+        if (elDur) elDur.textContent = teksDurasiAdzan;
+        if (btnUn2) btnUn2.hidden = !AdzanAudio.diblokir;
+
+        if (fase === 'masuk' && this.lafadzIdxTerakhir !== lafadz.arab) {
+          this.lafadzIdxTerakhir = lafadz.arab;
+          var boxL = document.getElementById('adzanLafadzBox');
+          if (boxL) {
+            boxL.style.animation = 'none';
+            void boxL.offsetWidth;
+            boxL.style.animation = '';
+          }
+          var elAr = document.getElementById('adzanArabTxt');
+          var elLt = document.getElementById('adzanLatinTxt');
+          var elAt = document.getElementById('adzanArtiTxt');
+          if (elAr) elAr.textContent = lafadz.arab;
+          if (elLt) elLt.textContent = lafadz.latin;
+          if (elAt) elAt.textContent = lafadz.arti;
+        }
       }
     }
   };
@@ -1957,6 +2260,8 @@
           var wallBase64Pending = '';
           var kecepatanVal = cfg.Kecepatan_Running_Text || 'Normal';
           var ukuranTeksVal = cfg.Ukuran_Running_Text || 'Besar';
+          var suaraAdzanVal = apakahSuaraAdzanAktif(cfg);
+          var angkaDurasiAdzan = Math.max(15, parseInt(cfg.Durasi_Masuk_Waktu_Detik || '210', 10) || 210);
 
           ctx.el.innerHTML =
             '<div class="page-head">' +
@@ -2076,6 +2381,24 @@
                 '</div>' +
 
                 '<div id="areaKontrolSholat" style="' + (cfg.Sholat_Aktif === 'TRUE' ? '' : 'opacity:0.55') + '">' +
+                  '<div class="master-toggle-box" style="margin-bottom:16px;background:linear-gradient(135deg,rgba(16,185,129,0.11),rgba(245,158,11,0.08));border-color:rgba(16,185,129,0.42)">' +
+                    '<div style="display:flex;align-items:center;gap:12px">' +
+                      '<span class="kpi-ic emerald" id="icSuaraAdzanBox">' + Ikon(suaraAdzanVal ? 'volume' : 'volumeOff', 20) + '</span>' +
+                      '<div>' +
+                        '<b>Kumandangkan Suara Adzan Saat Masuk Waktu Sholat</b>' +
+                        '<small id="ketSuaraAdzan">' +
+                          (suaraAdzanVal
+                            ? 'Suara Adzan AKTIF — Setelah hitung mundur 1 menit selesai, suara adzan berkumandang penuh (±3 menit 28 detik) disertai animasi kaligrafi lalu kembali ke layar semula.'
+                            : 'Suara Adzan NONAKTIF — Hanya menampilkan layar animasi masuk waktu sholat tanpa suara.') +
+                        '</small>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
+                      '<button type="button" class="btn btn-sm" id="btnTesSuaraAdzan" style="border-color:rgba(52,211,153,0.5);color:#34D399">' + Ikon('volume', 15) + ' Tes Suara &amp; Animasi Adzan</button>' +
+                      '<label class="switch-wrap" title="Aktifkan atau matikan suara adzan"><span class="switch"><input type="checkbox" id="chkSuaraAdzan" ' + (suaraAdzanVal ? 'checked' : '') + '><span class="switch-slider"></span></span></label>' +
+                    '</div>' +
+                  '</div>' +
+
                   '<div class="form-grid-4">' +
                     '<div class="form-field">' +
                       '<label for="selKotaSholat">Lokasi Kota / Kabupaten (Kemenag RI)</label>' +
@@ -2093,8 +2416,8 @@
                       '<input id="inpCdDetik" type="number" min="10" max="600" class="inp mono" value="' + esc(cfg.Durasi_Countdown_Detik || '60') + '">' +
                     '</div>' +
                     '<div class="form-field">' +
-                      '<label for="inpAdzDetik">Durasi Saat Masuk (Detik)</label>' +
-                      '<input id="inpAdzDetik" type="number" min="15" max="900" class="inp mono" value="' + esc(cfg.Durasi_Masuk_Waktu_Detik || '120') + '">' +
+                      '<label for="inpAdzDetik">Durasi Tanpa Suara (Detik)</label>' +
+                      '<input id="inpAdzDetik" type="number" min="15" max="900" class="inp mono" value="' + esc(angkaDurasiAdzan) + '" title="Dipakai bila Suara Adzan dinonaktifkan. Bila Suara Adzan aktif, durasi otomatis mengikuti panjang audio adzan.">' +
                     '</div>' +
                     '<div class="form-field">' +
                       '<label for="inpKoreksi">Koreksi Menit (+/-)</label>' +
@@ -2136,7 +2459,31 @@
 
           var chkM = ctx.el.querySelector('#chkSholatMaster');
           var areaS = ctx.el.querySelector('#areaKontrolSholat');
+          var chkAdzan = ctx.el.querySelector('#chkSuaraAdzan');
           chkM.onchange = function () { areaS.style.opacity = chkM.checked ? '1' : '0.55'; };
+
+          chkAdzan.onchange = function () {
+            suaraAdzanVal = chkAdzan.checked;
+            var icBox = ctx.el.querySelector('#icSuaraAdzanBox');
+            var ketBox = ctx.el.querySelector('#ketSuaraAdzan');
+            if (icBox) icBox.innerHTML = Ikon(suaraAdzanVal ? 'volume' : 'volumeOff', 20);
+            if (ketBox) {
+              ketBox.textContent = suaraAdzanVal
+                ? 'Suara Adzan AKTIF — Setelah hitung mundur 1 menit selesai, suara adzan berkumandang penuh (±3 menit 28 detik) disertai animasi kaligrafi lalu kembali ke layar semula.'
+                : 'Suara Adzan NONAKTIF — Hanya menampilkan layar animasi masuk waktu sholat tanpa suara.';
+            }
+            var angkaAdz = Math.max(15, parseInt(ctx.el.querySelector('#inpAdzDetik').value || '120', 10) || 120);
+            T('pengaturan.save', {
+              pengaturan: {
+                Suara_Adzan_Aktif: suaraAdzanVal ? 'TRUE' : 'FALSE',
+                Durasi_Masuk_Waktu_Detik: String(angkaAdz) + (suaraAdzanVal ? '' : '|MUTE')
+              }
+            }, {
+              sesudah: [['pengaturan.get', {}], ['dash.data', {}], ['display.bundle', {}]]
+            }).then(function () {
+              Toast.tampil(suaraAdzanVal ? 'Suara Adzan diaktifkan.' : 'Suara Adzan dinonaktifkan (tanpa suara).', 'ok');
+            }).catch(function (er) { Toast.tampil(er.message, 'err'); });
+          };
 
           ctx.el.querySelectorAll('#segKecepatan .seg-tab').forEach(function (b) {
             b.onclick = function () {
@@ -2257,9 +2604,23 @@
 
           ctx.el.querySelector('#btnPreviewSholat').onclick = function () {
             SholatEngine.mulaiSimulasi({
-              waktu: (d.sholatHariIni && d.sholatHariIni.waktu) || { Subuh: '04:42', Dzuhur: '12:05', Ashar: '15:18', Maghrib: '18:12', Isya: '19:24' },
+              waktu: (d.sholatHariIni && d.sholatHariIni.waktu) || { Subuh: '04:50', Dzuhur: '12:24', Ashar: '15:50', Maghrib: '18:33', Isya: '19:48' },
               zona: ctx.el.querySelector('#selZonaWaktu').value,
               countdownDetik: parseInt(ctx.el.querySelector('#inpCdDetik').value || '60', 10) || 60,
+              adzanDetik: parseInt(ctx.el.querySelector('#inpAdzDetik').value || '120', 10) || 120,
+              suaraAdzan: chkAdzan.checked,
+              temaWallpaper: temaTerpilih,
+              urlWallpaperKustom: wallBase64Pending || cfg.URL_Wallpaper_Kustom
+            });
+          };
+
+          ctx.el.querySelector('#btnTesSuaraAdzan').onclick = function () {
+            SholatEngine.mulaiSimulasi({
+              waktu: (d.sholatHariIni && d.sholatHariIni.waktu) || { Subuh: '04:50', Dzuhur: '12:24', Ashar: '15:50', Maghrib: '18:33', Isya: '19:48' },
+              zona: ctx.el.querySelector('#selZonaWaktu').value,
+              countdownDetik: 3,
+              adzanDetik: parseInt(ctx.el.querySelector('#inpAdzDetik').value || '120', 10) || 120,
+              suaraAdzan: chkAdzan.checked,
               temaWallpaper: temaTerpilih,
               urlWallpaperKustom: wallBase64Pending || cfg.URL_Wallpaper_Kustom
             });
@@ -2271,12 +2632,14 @@
             e.preventDefault();
             var btn = ctx.el.querySelector('#btnSimpanCfg');
             btn.disabled = true;
+            var angkaAdzSimpan = Math.max(15, parseInt(ctx.el.querySelector('#inpAdzDetik').value || '120', 10) || 120);
             var payload = {
               pengaturan: {
                 Sholat_Aktif: chkM.checked ? 'TRUE' : 'FALSE',
+                Suara_Adzan_Aktif: chkAdzan.checked ? 'TRUE' : 'FALSE',
                 Kota_Jadwal_Sholat: ctx.el.querySelector('#selKotaSholat').value,
                 Durasi_Countdown_Detik: ctx.el.querySelector('#inpCdDetik').value,
-                Durasi_Masuk_Waktu_Detik: ctx.el.querySelector('#inpAdzDetik').value,
+                Durasi_Masuk_Waktu_Detik: String(angkaAdzSimpan) + (chkAdzan.checked ? '' : '|MUTE'),
                 Koreksi_Menit_Sholat: ctx.el.querySelector('#inpKoreksi').value,
                 Tema_Wallpaper_Sholat: temaTerpilih,
                 Nama_Instansi: ctx.el.querySelector('#inpNamaInstansi').value.trim(),
