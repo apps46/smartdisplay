@@ -707,35 +707,20 @@ img { max-width: 100%; display: block; }
   50% { transform: rotate(4deg); }
 }
 
-/* Info Pegawai Widget (Ikon Profesional + Slide Bergantian Profil Pegawai) */
+/* Info Pegawai Widget (Ikon Profesional + Slide Bergantian Profil Pegawai — Header Bersih 1 Baris) */
 .tv-pegawai-card {
   position: relative;
   cursor: pointer;
 }
-.tv-peg-head-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.tv-pegawai-card .tv-card-head {
+  padding: 13px 18px 9px;
 }
-.tv-peg-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.tv-peg-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.35);
-  transition: width 0.25s, background 0.25s;
-}
-.tv-peg-dot.on {
-  width: 14px;
-  background: var(--cyan);
+.tv-pegawai-card .tv-card-title {
+  white-space: nowrap;
 }
 .tv-peg-progress {
   height: 2px;
-  margin: 0 16px 8px;
+  margin: 0 18px 10px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
   overflow: hidden;
@@ -749,8 +734,8 @@ img { max-width: 100%; display: block; }
   animation: tvProgressRun var(--peg-dur, 7s) linear forwards;
 }
 .tv-pegawai-stage {
-  padding: 2px 16px 14px;
-  min-height: 112px;
+  padding: 0 16px 14px;
+  min-height: 118px;
   display: flex;
   align-items: center;
 }
@@ -801,10 +786,10 @@ img { max-width: 100%; display: block; }
 .tv-emp-showcase {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 82px;
+  grid-template-columns: minmax(0, 1fr) 86px;
   gap: 14px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-radius: 12px;
   background: linear-gradient(135deg, rgba(15, 29, 54, 0.85) 0%, rgba(21, 41, 74, 0.65) 100%);
   border: 1px solid rgba(56, 189, 248, 0.32);

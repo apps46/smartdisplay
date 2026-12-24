@@ -556,10 +556,6 @@
           '<section class="tv-card tv-pegawai-card" id="tvPegCard" title="Klik untuk beralih tampilan Kehadiran / Profil Pegawai">' +
             '<div class="tv-card-head">' +
               '<div class="tv-card-title">' + Ikon('users', 16) + ' INFO PEGAWAI &amp; LAYANAN</div>' +
-              '<div class="tv-peg-head-right">' +
-                '<span class="tv-card-meta" id="tvPegMeta">REKAP KEHADIRAN</span>' +
-                '<span class="tv-peg-dots" id="tvPegDots"></span>' +
-              '</div>' +
             '</div>' +
             '<div class="tv-peg-progress" id="tvPegProg" hidden><i></i></div>' +
             '<div class="tv-pegawai-stage" id="tvPegStage"></div>' +
@@ -680,8 +676,6 @@
     },
     renderPegawaiStep: function () {
       var stage = document.getElementById('tvPegStage');
-      var meta = document.getElementById('tvPegMeta');
-      var dotsEl = document.getElementById('tvPegDots');
       var progEl = document.getElementById('tvPegProg');
       if (!stage) return;
 
@@ -701,16 +695,8 @@
           progEl.hidden = true;
         }
       }
-      if (dotsEl) {
-        dotsEl.innerHTML = listPeg.length > 0
-          ? Array.apply(null, Array(totalStep)).map(function (_, idx) {
-              return '<i class="tv-peg-dot ' + (idx === this.pegStep ? 'on' : '') + '"></i>';
-            }, this).join('')
-          : '';
-      }
 
       if (this.pegStep === 0 || !listPeg.length) {
-        if (meta) meta.textContent = 'REKAP KEHADIRAN';
         stage.innerHTML =
           '<div class="tv-pegawai-grid">' +
             '<div class="tv-peg-item"><span class="tv-peg-ic hadir">' + Ikon('empHadir', 16) + '</span><b style="color:#34D399">' + esc(cfg.Pegawai_Hadir || '0') + '</b><small>Hadir</small></div>' +
@@ -724,7 +710,6 @@
         var stH = emp.Status_Hadir || 'Hadir';
         var fotoSrc = emp.URL_Foto ? normalisasiUrlGambar(emp.URL_Foto) : window.avatarPegawaiSvg(emp.Nama_Pegawai);
         var fallbackSrc = window.avatarPegawaiSvg(emp.Nama_Pegawai);
-        if (meta) meta.textContent = 'PEGAWAI ' + this.pegStep + ' / ' + listPeg.length;
         stage.innerHTML =
           '<div class="tv-emp-showcase">' +
             '<div class="tv-emp-left">' +
@@ -1657,10 +1642,6 @@
                   '<div class="tv-card" style="background:rgba(15,27,48,0.9);border-color:#2A3F5F;margin-bottom:12px">' +
                     '<div class="tv-card-head">' +
                       '<div class="tv-card-title">' + Ikon('users', 15) + ' INFO PEGAWAI &amp; LAYANAN</div>' +
-                      '<div class="tv-peg-head-right">' +
-                        '<span class="tv-card-meta" id="simPegMeta">REKAP KEHADIRAN</span>' +
-                        '<span class="tv-peg-dots" id="simPegDots"></span>' +
-                      '</div>' +
                     '</div>' +
                     '<div class="tv-peg-progress" id="simPegProg"><i></i></div>' +
                     '<div class="tv-pegawai-stage" id="simPegStage" style="min-height:118px"></div>' +
@@ -1712,8 +1693,6 @@
 
           function renderSimulasiPegawai() {
             var stage = ctx.el.querySelector('#simPegStage');
-            var meta = ctx.el.querySelector('#simPegMeta');
-            var dotsEl = ctx.el.querySelector('#simPegDots');
             var progEl = ctx.el.querySelector('#simPegProg');
             var infoEl = ctx.el.querySelector('#simPegInfoTxt');
             if (!stage || !document.body.contains(stage)) {
@@ -1731,11 +1710,6 @@
               progEl.style.setProperty('--peg-dur', durDetik + 's');
               progEl.innerHTML = '<i></i>';
             }
-            if (dotsEl) {
-              dotsEl.innerHTML = Array.apply(null, Array(total)).map(function (_, idx) {
-                return '<i class="tv-peg-dot ' + (idx === simStep ? 'on' : '') + '"></i>';
-              }).join('');
-            }
             if (infoEl) {
               infoEl.textContent = listAktif.length
                 ? ('Langkah ' + (simStep + 1) + ' dari ' + total + ' • Berganti tiap ' + durDetik + ' detik')
@@ -1744,7 +1718,6 @@
 
             if (simStep === 0 || !listAktif.length) {
               var rk = ambilAngkaRekapSaatIni();
-              if (meta) meta.textContent = 'REKAP KEHADIRAN';
               stage.innerHTML =
                 '<div class="tv-pegawai-grid">' +
                   '<div class="tv-peg-item"><span class="tv-peg-ic hadir">' + Ikon('empHadir', 16) + '</span><b style="color:#34D399">' + esc(rk.Hadir) + '</b><small>Hadir</small></div>' +
@@ -1758,7 +1731,6 @@
               var stH = emp.Status_Hadir || 'Hadir';
               var fSrc = emp.URL_Foto ? normalisasiUrlGambar(emp.URL_Foto) : window.avatarPegawaiSvg(emp.Nama_Pegawai);
               var fbSrc = window.avatarPegawaiSvg(emp.Nama_Pegawai);
-              if (meta) meta.textContent = 'PEGAWAI ' + simStep + ' / ' + listAktif.length;
               stage.innerHTML =
                 '<div class="tv-emp-showcase">' +
                   '<div class="tv-emp-left">' +
