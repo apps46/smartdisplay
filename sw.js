@@ -1,15 +1,15 @@
 /* sw.js — Service Worker Aset Statis SmartDisplay (API GAS tidak pernah di-cache SW) */
-var CACHE_NAME = 'smartdisplay-static-v1.2.0';
+var CACHE_NAME = 'smartdisplay-static-v1.2.1';
 var ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=1.2.0',
-  './js/config.js?v=1.2.0',
-  './js/ikon.js?v=1.2.0',
-  './js/demo.js?v=1.2.0',
-  './js/api.js?v=1.2.0',
-  './js/app.js?v=1.2.0'
+  './css/style.css?v=1.2.1',
+  './js/config.js?v=1.2.1',
+  './js/ikon.js?v=1.2.1',
+  './js/demo.js?v=1.2.1',
+  './js/api.js?v=1.2.1',
+  './js/app.js?v=1.2.1'
 ];
 
 self.addEventListener('install', function (e) {
@@ -47,15 +47,14 @@ self.addEventListener('fetch', function (e) {
   }
   if (url.origin === self.location.origin) {
     e.respondWith(
-      caches.match(req).then(function (hit) {
-        var ambilBaru = fetch(req).then(function (res) {
-          if (res && res.status === 200) {
-            var salin = res.clone();
-            caches.open(CACHE_NAME).then(function (c) { c.put(req, salin); });
-          }
-          return res;
-        }).catch(function () { return hit; });
-        return hit || ambilBaru;
+      fetch(req).then(function (res) {
+        if (res && res.status === 200) {
+          var salin = res.clone();
+          caches.open(CACHE_NAME).then(function (c) { c.put(req, salin); });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(req);
       })
     );
   }

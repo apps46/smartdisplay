@@ -50,6 +50,26 @@
     return s;
   }
 
+  function urlAlternatifDrive(url) {
+    var id = ekstrakDriveId(url);
+    return id ? ('https://lh3.googleusercontent.com/d/' + id + '=w1000') : '';
+  }
+
+  function pasangFallbackGambar(imgEl, rawUrl, finalFallbackFn) {
+    if (!imgEl) return;
+    var sudahCobaAlt = false;
+    var altDrive = urlAlternatifDrive(rawUrl);
+    imgEl.onerror = function () {
+      if (!sudahCobaAlt && altDrive && imgEl.src !== altDrive) {
+        sudahCobaAlt = true;
+        imgEl.src = altDrive;
+        return;
+      }
+      imgEl.onerror = null;
+      if (typeof finalFallbackFn === 'function') finalFallbackFn();
+    };
+  }
+
   /* ---------- Kompresi Gambar Client-Side via Canvas (Maks 1920x1080, < 1.5 MB) ---------- */
   function kompresGambar(file, maxW, maxH, jagaTransparan) {
     maxW = maxW || 1920;
@@ -178,6 +198,9 @@
         ov.hidden = true;
         ov.innerHTML = '';
         ov.dataset.mode = '';
+      }
+      if (typeof TVView !== 'undefined' && TVView) {
+        TVView.lanjutkanMedia();
       }
     },
     tick: function (sholatData) {
@@ -349,10 +372,13 @@
     pegTimer: null,
     clockTimer: null,
     syncTimer: null,
+    nextSlideAt: 0,
+    nextPegAt: 0,
     dijedaSholat: false,
     pasang: function (root) {
       var self = this;
       this.bersihkanTimer();
+      this.dijedaSholat = false;
       var cached = SD.TVStorage.ambil();
       if (cached) {
         this.bundle = cached;
@@ -361,10 +387,14 @@
         root.innerHTML = '<div class="tv-screen"><div style="margin:auto;text-align:center;color:#94A3B8">Memuat Layar Informasi Digital…</div></div>';
       }
 
-      Q('display.bundle', {}, { ttl: 25000 }).then(function (d) {
-        if (!AppRouter.adalahTv()) return;
+      /* Selalu ambil bundel segar dari server saat TV dibuka agar perubahan Admin langsung tampil */
+      Q('display.bundle', {}, { paksa: true, ttl: 0 }).then(function (d) {
+        if (!AppRouter.adalahTv() || !d) return;
+        var berubah = !self.bundle || SD.hashData(d) !== SD.hashData(self.bundle);
         self.bundle = d;
-        self.gambar(root);
+        if (berubah || !document.getElementById('tvStageBody')) {
+          self.gambar(root);
+        }
         self.aturAutoSync();
       }).catch(function () {
         if (!self.bundle) {
@@ -393,6 +423,9 @@
       clearTimeout(this.pegTimer);
       clearInterval(this.clockTimer);
       clearInterval(this.syncTimer);
+      this.nextSlideAt = 0;
+      this.nextPegAt = 0;
+      this.dijedaSholat = false;
     },
     jedaMedia: function () {
       if (this.dijedaSholat) return;
@@ -407,11 +440,20 @@
       this.dijedaSholat = false;
       var vid = document.querySelector('.tv-stage-body video');
       if (vid) { try { vid.play(); } catch (e) {} }
-      this.jadwalkanSlideBerikut();
-      this.jadwalkanPegawaiBerikut();
+      if (AppRouter && AppRouter.adalahTv()) {
+        this.jadwalkanSlideBerikut();
+        this.jadwalkanPegawaiBerikut();
+      }
+    },
+    daftarPegawaiRotasi: function () {
+      var b = this.bundle || {};
+      var cfg = b.pengaturan || {};
+      if (String(cfg.Pegawai_Slide_Aktif || 'TRUE').toUpperCase() === 'FALSE') return [];
+      return Array.isArray(b.pegawai) ? b.pegawai.filter(function (p) { return p && p.Nama_Pegawai; }) : [];
     },
     detakJam: function () {
       var now = new Date();
+      var nowMs = now.getTime();
       var zona = (this.bundle && this.bundle.pengaturan && this.bundle.pengaturan.Zona_Waktu) || 'WITA';
       var hh = String(now.getHours()).padStart(2, '0');
       var mm = String(now.getMinutes()).padStart(2, '0');
@@ -424,6 +466,32 @@
         var elEta = document.getElementById('tvSholatEta');
         if (elEta && nx) elEta.textContent = formatEtaSholat(nx.selisih);
         SholatEngine.tick(this.bundle.sholat);
+      }
+
+      /* Pemulihan otomatis bila overlay sholat sudah tertutup namun status jeda masih tertinggal */
+      var ov = document.getElementById('sholatOverlay');
+      if (this.dijedaSholat && (!ov || ov.hidden) && !SholatEngine.simulasi) {
+        this.dijedaSholat = false;
+      }
+
+      /* Watchdog Berbasis Timestamp: Menjamin Slide & Rotasi Pegawai TIDAK PERNAH Berhenti */
+      if (!this.dijedaSholat && AppRouter.adalahTv()) {
+        var slides = (this.bundle && this.bundle.playlist) || [];
+        if (slides.length > 1) {
+          if (!this.nextSlideAt) this.jadwalkanSlideBerikut();
+          else if (nowMs >= this.nextSlideAt + 350) {
+            this.slideIdx = (this.slideIdx + 1) % slides.length;
+            this.renderSlideAktif();
+          }
+        }
+        var listPeg = this.daftarPegawaiRotasi();
+        if (listPeg.length > 0) {
+          if (!this.nextPegAt) this.jadwalkanPegawaiBerikut();
+          else if (nowMs >= this.nextPegAt + 350) {
+            this.pegStep = (this.pegStep + 1) % (1 + listPeg.length);
+            this.renderPegawaiStep();
+          }
+        }
       }
     },
     gambar: function (root) {
@@ -485,11 +553,15 @@
       var htmlPegawaiCard = '';
       if (cfg.Info_Pegawai_Aktif !== 'FALSE') {
         htmlPegawaiCard =
-          '<section class="tv-card">' +
+          '<section class="tv-card tv-pegawai-card" id="tvPegCard" title="Klik untuk beralih tampilan Kehadiran / Profil Pegawai">' +
             '<div class="tv-card-head">' +
               '<div class="tv-card-title">' + Ikon('users', 16) + ' INFO PEGAWAI &amp; LAYANAN</div>' +
-              '<span class="tv-card-meta" id="tvPegMeta">KEHADIRAN</span>' +
+              '<div class="tv-peg-head-right">' +
+                '<span class="tv-card-meta" id="tvPegMeta">REKAP KEHADIRAN</span>' +
+                '<span class="tv-peg-dots" id="tvPegDots"></span>' +
+              '</div>' +
             '</div>' +
+            '<div class="tv-peg-progress" id="tvPegProg" hidden><i></i></div>' +
             '<div class="tv-pegawai-stage" id="tvPegStage"></div>' +
           '</section>';
       }
@@ -571,12 +643,23 @@
 
       var logoImgEl = document.getElementById('tvLogoImg');
       if (logoImgEl) {
-        logoImgEl.onerror = function () {
+        pasangFallbackGambar(logoImgEl, cfg.URL_Logo, function () {
           var lw = document.getElementById('tvLogoWrap');
           if (lw) {
             lw.classList.remove('has-logo');
             lw.innerHTML = Ikon('building', 30);
           }
+        });
+      }
+
+      var pegCardEl = document.getElementById('tvPegCard');
+      if (pegCardEl) {
+        var selfTv = this;
+        pegCardEl.onclick = function () {
+          var lp = selfTv.daftarPegawaiRotasi();
+          if (!lp.length) return;
+          selfTv.pegStep = (selfTv.pegStep + 1) % (1 + lp.length);
+          selfTv.renderPegawaiStep();
         };
       }
 
@@ -598,13 +681,33 @@
     renderPegawaiStep: function () {
       var stage = document.getElementById('tvPegStage');
       var meta = document.getElementById('tvPegMeta');
+      var dotsEl = document.getElementById('tvPegDots');
+      var progEl = document.getElementById('tvPegProg');
       if (!stage) return;
 
       var b = this.bundle || {};
       var cfg = b.pengaturan || {};
-      var listPeg = (cfg.Pegawai_Slide_Aktif !== 'FALSE' && Array.isArray(b.pegawai)) ? b.pegawai : [];
+      var listPeg = this.daftarPegawaiRotasi();
       var totalStep = 1 + listPeg.length;
       if (this.pegStep >= totalStep || this.pegStep < 0) this.pegStep = 0;
+
+      var durPeg = Math.max(4, parseInt(cfg.Durasi_Rotasi_Pegawai || '7', 10) || 7);
+      if (progEl) {
+        if (listPeg.length > 0) {
+          progEl.hidden = false;
+          progEl.style.setProperty('--peg-dur', durPeg + 's');
+          progEl.innerHTML = '<i></i>';
+        } else {
+          progEl.hidden = true;
+        }
+      }
+      if (dotsEl) {
+        dotsEl.innerHTML = listPeg.length > 0
+          ? Array.apply(null, Array(totalStep)).map(function (_, idx) {
+              return '<i class="tv-peg-dot ' + (idx === this.pegStep ? 'on' : '') + '"></i>';
+            }, this).join('')
+          : '';
+      }
 
       if (this.pegStep === 0 || !listPeg.length) {
         if (meta) meta.textContent = 'REKAP KEHADIRAN';
@@ -636,10 +739,9 @@
           '</div>';
         var imgEl = document.getElementById('tvEmpImgCur');
         if (imgEl) {
-          imgEl.onerror = function () {
-            imgEl.onerror = null;
+          pasangFallbackGambar(imgEl, emp.URL_Foto, function () {
             imgEl.src = fallbackSrc;
-          };
+          });
         }
       }
       this.jadwalkanPegawaiBerikut();
@@ -647,12 +749,14 @@
     jadwalkanPegawaiBerikut: function () {
       var self = this;
       clearTimeout(this.pegTimer);
-      if (this.dijedaSholat) return;
-      var b = this.bundle || {};
-      var cfg = b.pengaturan || {};
-      var listPeg = (cfg.Pegawai_Slide_Aktif !== 'FALSE' && Array.isArray(b.pegawai)) ? b.pegawai : [];
-      if (!listPeg.length) return;
+      var listPeg = this.daftarPegawaiRotasi();
+      if (this.dijedaSholat || !listPeg.length) {
+        this.nextPegAt = 0;
+        return;
+      }
+      var cfg = (this.bundle && this.bundle.pengaturan) || {};
       var dur = Math.max(4, parseInt(cfg.Durasi_Rotasi_Pegawai || '7', 10) || 7);
+      this.nextPegAt = Date.now() + dur * 1000;
       this.pegTimer = setTimeout(function () {
         self.pegStep = (self.pegStep + 1) % (1 + listPeg.length);
         self.renderPegawaiStep();
@@ -665,13 +769,18 @@
       var meta = document.getElementById('tvSlideMeta');
       if (!stage) return;
 
+      var cfg = (this.bundle && this.bundle.pengaturan) || {};
       var slides = (this.bundle && this.bundle.playlist) || [];
       if (!slides.length) {
         stage.innerHTML =
           '<div class="tv-slide-text">' +
-            '<span class="tv-slide-badge">SMARTDISPLAY</span>' +
-            '<h2>Selamat Datang</h2>' +
-            '<p>Tambahkan poster, video, atau pengumuman melalui Panel Admin SmartDisplay.</p>' +
+            '<div class="tv-slide-orb"></div>' +
+            '<div class="tv-slide-inner">' +
+              '<div class="tv-slide-top-row"><span class="tv-slide-badge">✦ SMARTDISPLAY</span></div>' +
+              '<h2>Selamat Datang</h2>' +
+              '<div class="tv-slide-divider"></div>' +
+              '<p>Tambahkan poster, video, atau pengumuman melalui Panel Admin SmartDisplay.</p>' +
+            '</div>' +
           '</div>';
         if (dots) dots.innerHTML = '';
         return;
@@ -679,14 +788,19 @@
 
       if (this.slideIdx >= slides.length || this.slideIdx < 0) this.slideIdx = 0;
       var s = slides[this.slideIdx];
+      var durSlide = Math.max(4, parseInt(s.Durasi_Detik || '12', 10) || 12);
+      stage.style.setProperty('--slide-dur', durSlide + 's');
       if (meta) meta.textContent = 'SLIDE ' + (this.slideIdx + 1) + ' OF ' + slides.length + ' • LIVE DISPLAY';
+
+      var logoWatermarkUrl = cfg.URL_Logo ? normalisasiUrlGambar(cfg.URL_Logo) : '';
+      var nomorChip = String(this.slideIdx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
 
       var mediaHtml = '';
       if (s.Tipe_Media === 'Video_YouTube') {
         var ytId = ekstrakYoutubeId(s.URL_Media);
         mediaHtml = ytId
           ? '<iframe class="tv-slide-iframe" src="https://www.youtube.com/embed/' + encodeURIComponent(ytId) + '?autoplay=1&mute=1&controls=0&loop=1&playlist=' + encodeURIComponent(ytId) + '&rel=0" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen title="' + esc(s.Judul) + '"></iframe>'
-          : '<div class="tv-slide-text"><h2>' + esc(s.Judul) + '</h2><p>ID Video YouTube tidak valid.</p></div>';
+          : '<div class="tv-slide-text"><div class="tv-slide-inner"><h2>' + esc(s.Judul) + '</h2><p>ID Video YouTube tidak valid.</p></div></div>';
       } else if (s.Tipe_Media === 'Video_Drive') {
         var drvId = ekstrakDriveId(s.URL_Media);
         mediaHtml = drvId
@@ -695,16 +809,34 @@
       } else if (s.Tipe_Media === 'Pengumuman_Teks') {
         mediaHtml =
           '<div class="tv-slide-text">' +
-            '<span class="tv-slide-badge">PENGUMUMAN RESMI</span>' +
-            '<h2>' + esc(s.Judul) + '</h2>' +
-            '<p>' + esc(s.URL_Media) + '</p>' +
+            '<div class="tv-slide-orb"></div>' +
+            '<div class="tv-slide-watermark">' +
+              (logoWatermarkUrl
+                ? '<img id="tvSlideWmImg" src="' + esc(logoWatermarkUrl) + '" alt="">'
+                : Ikon('building', 140)) +
+            '</div>' +
+            '<div class="tv-slide-inner">' +
+              '<div class="tv-slide-top-row">' +
+                '<span class="tv-slide-badge">✦ PENGUMUMAN RESMI</span>' +
+                '<span class="tv-slide-chip">' + esc(cfg.Nama_Instansi || 'INFORMASI PUBLIK') + ' • ' + nomorChip + '</span>' +
+              '</div>' +
+              '<h2>' + esc(s.Judul) + '</h2>' +
+              '<div class="tv-slide-divider"></div>' +
+              '<p>' + esc(s.URL_Media) + '</p>' +
+            '</div>' +
           '</div>';
       } else {
-        mediaHtml = '<img class="tv-slide-media" src="' + esc(normalisasiUrlGambar(s.URL_Media)) + '" alt="' + esc(s.Judul) + '">';
+        var imgUrl = normalisasiUrlGambar(s.URL_Media);
+        mediaHtml =
+          '<div class="tv-photo-frame">' +
+            '<img class="tv-photo-ambient" id="tvSlideBgImg" src="' + esc(imgUrl) + '" alt="" aria-hidden="true">' +
+            '<img class="tv-slide-media" id="tvSlideMainImg" src="' + esc(imgUrl) + '" alt="' + esc(s.Judul) + '">' +
+          '</div>';
       }
 
       var captionTeks = s.Caption || s.Judul;
       stage.innerHTML =
+        (slides.length > 1 ? '<div class="tv-slide-progress"><i></i></div>' : '') +
         mediaHtml +
         (slides.length > 1
           ? '<button type="button" class="tv-nav-arrow prev" id="tvPrev" aria-label="Slide Sebelumnya">' + Ikon('chevLeft', 20) + '</button>' +
@@ -713,6 +845,25 @@
         (captionTeks
           ? '<div class="tv-caption-bar">' + Ikon('fileText', 16) + ' <span>' + esc(captionTeks) + '</span></div>'
           : '');
+
+      var mainImgEl = document.getElementById('tvSlideMainImg');
+      var bgImgEl = document.getElementById('tvSlideBgImg');
+      if (mainImgEl) {
+        pasangFallbackGambar(mainImgEl, s.URL_Media, function () {
+          if (bgImgEl) bgImgEl.style.display = 'none';
+        });
+      }
+      if (bgImgEl) {
+        pasangFallbackGambar(bgImgEl, s.URL_Media, function () {
+          bgImgEl.style.display = 'none';
+        });
+      }
+      var wmImgEl = document.getElementById('tvSlideWmImg');
+      if (wmImgEl) {
+        pasangFallbackGambar(wmImgEl, cfg.URL_Logo, function () {
+          wmImgEl.parentNode.innerHTML = Ikon('building', 140);
+        });
+      }
 
       if (dots) {
         dots.innerHTML = slides.map(function (_, i) {
@@ -736,11 +887,14 @@
     jadwalkanSlideBerikut: function () {
       var self = this;
       clearTimeout(this.slideTimer);
-      if (this.dijedaSholat) return;
       var slides = (this.bundle && this.bundle.playlist) || [];
-      if (slides.length <= 1) return;
+      if (this.dijedaSholat || slides.length <= 1) {
+        this.nextSlideAt = 0;
+        return;
+      }
       var cur = slides[this.slideIdx] || {};
       var dur = Math.max(4, parseInt(cur.Durasi_Detik || '12', 10) || 12);
+      this.nextSlideAt = Date.now() + dur * 1000;
       this.slideTimer = setTimeout(function () {
         self.slideIdx = (self.slideIdx + 1) % slides.length;
         self.renderSlideAktif();
@@ -1411,14 +1565,25 @@
           var items = (d && d.items) || [];
           var cfg = Object.assign({}, (d && d.pengaturan) || {});
           var st = HST.pegawai;
-          var contohPeg = items[0] || {
-            Nama_Pegawai: 'H. Ahmad Fauzi, S.Sos, M.AP',
-            NIP: '19800412 200501 1 009',
-            Jabatan: 'Camat Mataraman',
-            Status_Hadir: 'Hadir',
-            URL_Foto: ''
-          };
-          var contohFoto = contohPeg.URL_Foto ? normalisasiUrlGambar(contohPeg.URL_Foto) : window.avatarPegawaiSvg(contohPeg.Nama_Pegawai);
+          clearInterval(st._simTimer);
+
+          function hitungOtomatisDariItems() {
+            var h = 0, dl = 0, iz = 0, sk = 0, tk = 0;
+            items.forEach(function (r) {
+              if (!r.Nama_Pegawai) return;
+              var s = String(r.Status_Hadir || 'Hadir');
+              if (s === 'DL') dl++;
+              else if (s === 'Izin') iz++;
+              else if (s === 'Sakit') sk++;
+              else if (s === 'TK') tk++;
+              else h++;
+            });
+            return { Hadir: h, DL: dl, Izin: iz, Sakit: sk, TK: tk };
+          }
+
+          function daftarPegawaiAktifPreview() {
+            return items.filter(function (p) { return p && p.Nama_Pegawai && p.Status_Tampil !== 'FALSE'; });
+          }
 
           function filterPeg() {
             var q = st.cari.toLowerCase();
@@ -1481,31 +1646,32 @@
                 '</div>' +
               '</form>' +
 
-              /* Pratinjau Langsung 2 Mode Tampilan Kartu TV */
-              '<div class="card" style="background:#0B1528;color:#F8FAFC;border-color:#2A3F5F">' +
-                '<div class="chart-head" style="margin-bottom:12px">' +
-                  '<div><h3 style="color:#FFFFFF">Pratinjau Tampilan Bergantian di TV</h3><small style="color:#94A3B8">Tahap 1: Rekap Ikon Profesional → Tahap 2: Profil &amp; Foto Pegawai</small></div>' +
-                '</div>' +
-                '<div style="margin-bottom:12px">' +
-                  '<div style="font-size:11px;font-weight:700;color:#F59E0B;margin-bottom:6px;letter-spacing:0.06em">TAHAP 1 — REKAP KEHADIRAN</div>' +
-                  '<div class="tv-pegawai-grid">' +
-                    '<div class="tv-peg-item"><span class="tv-peg-ic hadir">' + Ikon('empHadir', 16) + '</span><b style="color:#34D399">' + esc(cfg.Pegawai_Hadir || '0') + '</b><small>Hadir</small></div>' +
-                    '<div class="tv-peg-item"><span class="tv-peg-ic dl">' + Ikon('empDL', 16) + '</span><b style="color:#FBBF24">' + esc(cfg.Pegawai_DL || '0') + '</b><small>Dinas Luar</small></div>' +
-                    '<div class="tv-peg-item"><span class="tv-peg-ic izin">' + Ikon('empIzin', 16) + '</span><b style="color:#38BDF8">' + esc(cfg.Pegawai_Izin || '0') + '</b><small>Izin</small></div>' +
-                    '<div class="tv-peg-item"><span class="tv-peg-ic sakit">' + Ikon('empSakit', 16) + '</span><b style="color:#FB7185">' + esc(cfg.Pegawai_Sakit || '0') + '</b><small>Sakit</small></div>' +
-                    '<div class="tv-peg-item"><span class="tv-peg-ic tk">' + Ikon('empTK', 16) + '</span><b style="color:#CBD5E1">' + esc(cfg.Pegawai_TK || '0') + '</b><small>Tanpa Ket.</small></div>' +
+              /* Simulasi Live Bergantian Persis Seperti Layar TV */
+              '<div class="card" style="background:#0B1528;color:#F8FAFC;border-color:#2A3F5F;display:flex;flex-direction:column;justify-content:space-between">' +
+                '<div>' +
+                  '<div class="chart-head" style="margin-bottom:10px">' +
+                    '<div><h3 style="color:#FFFFFF">Simulasi Live Bergantian di TV</h3><small style="color:#94A3B8">Berjalan &amp; berganti otomatis: Rekap Kehadiran → Profil Pegawai (' + daftarPegawaiAktifPreview().length + ' Pegawai Aktif)</small></div>' +
+                    '<span class="pill-live" style="flex-shrink:0">AUTO ROTASI</span>' +
+                  '</div>' +
+
+                  '<div class="tv-card" style="background:rgba(15,27,48,0.9);border-color:#2A3F5F;margin-bottom:12px">' +
+                    '<div class="tv-card-head">' +
+                      '<div class="tv-card-title">' + Ikon('users', 15) + ' INFO PEGAWAI &amp; LAYANAN</div>' +
+                      '<div class="tv-peg-head-right">' +
+                        '<span class="tv-card-meta" id="simPegMeta">REKAP KEHADIRAN</span>' +
+                        '<span class="tv-peg-dots" id="simPegDots"></span>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="tv-peg-progress" id="simPegProg"><i></i></div>' +
+                    '<div class="tv-pegawai-stage" id="simPegStage" style="min-height:118px"></div>' +
                   '</div>' +
                 '</div>' +
-                '<div>' +
-                  '<div style="font-size:11px;font-weight:700;color:#38BDF8;margin-bottom:6px;letter-spacing:0.06em">TAHAP 2 — KIRI: NAMA, NIP, JABATAN | KANAN: FOTO PEGAWAI</div>' +
-                  '<div class="tv-emp-showcase">' +
-                    '<div class="tv-emp-left">' +
-                      '<span class="tv-emp-status ' + esc(contohPeg.Status_Hadir || 'Hadir') + '">● ' + esc(labelStatusPegawai(contohPeg.Status_Hadir || 'Hadir')) + '</span>' +
-                      '<div class="tv-emp-name">' + esc(contohPeg.Nama_Pegawai) + '</div>' +
-                      (contohPeg.NIP ? '<div class="tv-emp-nip">NIP. ' + esc(contohPeg.NIP) + '</div>' : '') +
-                      '<div class="tv-emp-role">' + esc(contohPeg.Jabatan) + '</div>' +
-                    '</div>' +
-                    '<div class="tv-emp-photo"><img src="' + esc(contohFoto) + '" alt="Contoh Pegawai"></div>' +
+
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid rgba(42,63,95,0.5)">' +
+                  '<small id="simPegInfoTxt" style="color:#94A3B8;font-size:12px"></small>' +
+                  '<div style="display:flex;gap:6px">' +
+                    '<button type="button" class="btn btn-sm" id="btnSimPrev" style="background:#152542;color:#F8FAFC;border-color:#2A3F5F;min-height:34px;padding:4px 10px">' + Ikon('chevLeft', 15) + ' Sebelumnya</button>' +
+                    '<button type="button" class="btn btn-sm" id="btnSimNext" style="background:#152542;color:#F8FAFC;border-color:#2A3F5F;min-height:34px;padding:4px 10px">Berikutnya ' + Ikon('chevRight', 15) + '</button>' +
                   '</div>' +
                 '</div>' +
               '</div>' +
@@ -1529,6 +1695,130 @@
               '</table>' +
             '</div>';
 
+          var simStep = 0;
+          function ambilAngkaRekapSaatIni() {
+            var modeEl = ctx.el.querySelector('#selModePeg');
+            if (modeEl && modeEl.value === 'Otomatis') {
+              return hitungOtomatisDariItems();
+            }
+            return {
+              Hadir: (ctx.el.querySelector('#pHadir') && ctx.el.querySelector('#pHadir').value) || '0',
+              DL: (ctx.el.querySelector('#pDL') && ctx.el.querySelector('#pDL').value) || '0',
+              Izin: (ctx.el.querySelector('#pIzin') && ctx.el.querySelector('#pIzin').value) || '0',
+              Sakit: (ctx.el.querySelector('#pSakit') && ctx.el.querySelector('#pSakit').value) || '0',
+              TK: (ctx.el.querySelector('#pTK') && ctx.el.querySelector('#pTK').value) || '0'
+            };
+          }
+
+          function renderSimulasiPegawai() {
+            var stage = ctx.el.querySelector('#simPegStage');
+            var meta = ctx.el.querySelector('#simPegMeta');
+            var dotsEl = ctx.el.querySelector('#simPegDots');
+            var progEl = ctx.el.querySelector('#simPegProg');
+            var infoEl = ctx.el.querySelector('#simPegInfoTxt');
+            if (!stage || !document.body.contains(stage)) {
+              clearInterval(st._simTimer);
+              return;
+            }
+            var slideOn = ctx.el.querySelector('#chkPegSlide') ? ctx.el.querySelector('#chkPegSlide').checked : true;
+            var listAktif = slideOn ? daftarPegawaiAktifPreview() : [];
+            var total = 1 + listAktif.length;
+            if (simStep >= total || simStep < 0) simStep = 0;
+
+            var durDetik = Math.max(4, parseInt((ctx.el.querySelector('#inpDurRotasiPeg') && ctx.el.querySelector('#inpDurRotasiPeg').value) || '7', 10) || 7);
+            if (progEl) {
+              progEl.hidden = listAktif.length === 0;
+              progEl.style.setProperty('--peg-dur', durDetik + 's');
+              progEl.innerHTML = '<i></i>';
+            }
+            if (dotsEl) {
+              dotsEl.innerHTML = Array.apply(null, Array(total)).map(function (_, idx) {
+                return '<i class="tv-peg-dot ' + (idx === simStep ? 'on' : '') + '"></i>';
+              }).join('');
+            }
+            if (infoEl) {
+              infoEl.textContent = listAktif.length
+                ? ('Langkah ' + (simStep + 1) + ' dari ' + total + ' • Berganti tiap ' + durDetik + ' detik')
+                : (slideOn ? 'Tambahkan pegawai di bawah agar profil bergantian tampil' : 'Rotasi profil dinonaktifkan (hanya tampil rekap angka)');
+            }
+
+            if (simStep === 0 || !listAktif.length) {
+              var rk = ambilAngkaRekapSaatIni();
+              if (meta) meta.textContent = 'REKAP KEHADIRAN';
+              stage.innerHTML =
+                '<div class="tv-pegawai-grid">' +
+                  '<div class="tv-peg-item"><span class="tv-peg-ic hadir">' + Ikon('empHadir', 16) + '</span><b style="color:#34D399">' + esc(rk.Hadir) + '</b><small>Hadir</small></div>' +
+                  '<div class="tv-peg-item"><span class="tv-peg-ic dl">' + Ikon('empDL', 16) + '</span><b style="color:#FBBF24">' + esc(rk.DL) + '</b><small>Dinas Luar</small></div>' +
+                  '<div class="tv-peg-item"><span class="tv-peg-ic izin">' + Ikon('empIzin', 16) + '</span><b style="color:#38BDF8">' + esc(rk.Izin) + '</b><small>Izin</small></div>' +
+                  '<div class="tv-peg-item"><span class="tv-peg-ic sakit">' + Ikon('empSakit', 16) + '</span><b style="color:#FB7185">' + esc(rk.Sakit) + '</b><small>Sakit</small></div>' +
+                  '<div class="tv-peg-item"><span class="tv-peg-ic tk">' + Ikon('empTK', 16) + '</span><b style="color:#CBD5E1">' + esc(rk.TK) + '</b><small>Tanpa Ket.</small></div>' +
+                '</div>';
+            } else {
+              var emp = listAktif[simStep - 1];
+              var stH = emp.Status_Hadir || 'Hadir';
+              var fSrc = emp.URL_Foto ? normalisasiUrlGambar(emp.URL_Foto) : window.avatarPegawaiSvg(emp.Nama_Pegawai);
+              var fbSrc = window.avatarPegawaiSvg(emp.Nama_Pegawai);
+              if (meta) meta.textContent = 'PEGAWAI ' + simStep + ' / ' + listAktif.length;
+              stage.innerHTML =
+                '<div class="tv-emp-showcase">' +
+                  '<div class="tv-emp-left">' +
+                    '<span class="tv-emp-status ' + esc(stH) + '">● ' + esc(labelStatusPegawai(stH)) + '</span>' +
+                    '<div class="tv-emp-name">' + esc(emp.Nama_Pegawai) + '</div>' +
+                    (emp.NIP ? '<div class="tv-emp-nip">NIP. ' + esc(emp.NIP) + '</div>' : '') +
+                    '<div class="tv-emp-role">' + esc(emp.Jabatan || '') + '</div>' +
+                  '</div>' +
+                  '<div class="tv-emp-photo"><img id="simEmpImg" src="' + esc(fSrc) + '" alt="' + esc(emp.Nama_Pegawai) + '"></div>' +
+                '</div>';
+              var simImg = ctx.el.querySelector('#simEmpImg');
+              if (simImg) {
+                pasangFallbackGambar(simImg, emp.URL_Foto, function () { simImg.src = fbSrc; });
+              }
+            }
+          }
+
+          function mulaiTimerSimulasi() {
+            clearInterval(st._simTimer);
+            var durDetik = Math.max(4, parseInt((ctx.el.querySelector('#inpDurRotasiPeg') && ctx.el.querySelector('#inpDurRotasiPeg').value) || '7', 10) || 7);
+            st._simTimer = setInterval(function () {
+              if (ctx.basi() || AppRouter.halAktif !== 'pegawai') {
+                clearInterval(st._simTimer);
+                return;
+              }
+              var slideOn = ctx.el.querySelector('#chkPegSlide') ? ctx.el.querySelector('#chkPegSlide').checked : true;
+              var listAktif = slideOn ? daftarPegawaiAktifPreview() : [];
+              if (!listAktif.length) return;
+              simStep = (simStep + 1) % (1 + listAktif.length);
+              renderSimulasiPegawai();
+            }, durDetik * 1000);
+          }
+
+          function simpanPengaturanPegawaiSekarang(pesanSukses, tanpaReload) {
+            var btn = ctx.el.querySelector('#btnSimpanCfgPeg');
+            if (btn) btn.disabled = true;
+            return T('pengaturan.save', {
+              pengaturan: {
+                Info_Pegawai_Aktif: ctx.el.querySelector('#chkPegWidget').checked ? 'TRUE' : 'FALSE',
+                Pegawai_Slide_Aktif: ctx.el.querySelector('#chkPegSlide').checked ? 'TRUE' : 'FALSE',
+                Mode_Hitung_Pegawai: ctx.el.querySelector('#selModePeg').value,
+                Durasi_Rotasi_Pegawai: ctx.el.querySelector('#inpDurRotasiPeg').value,
+                Pegawai_Hadir: ctx.el.querySelector('#pHadir').value,
+                Pegawai_DL: ctx.el.querySelector('#pDL').value,
+                Pegawai_Izin: ctx.el.querySelector('#pIzin').value,
+                Pegawai_Sakit: ctx.el.querySelector('#pSakit').value,
+                Pegawai_TK: ctx.el.querySelector('#pTK').value
+              }
+            }, {
+              sesudah: [['pegawai.list', {}], ['pengaturan.get', {}], ['display.bundle', {}]]
+            }).then(function () {
+              if (btn) btn.disabled = false;
+              Toast.tampil(pesanSukses || 'Pengaturan Info Pegawai & Layanan disimpan.', 'ok');
+              if (!tanpaReload) AppRouter.muatUlang();
+            }).catch(function (er) {
+              if (btn) btn.disabled = false;
+              Toast.tampil(er.message, 'err');
+            });
+          }
+
           function gambarTabelPeg() {
             var tb = ctx.el.querySelector('#tbodyPegawai');
             var rows = filterPeg();
@@ -1541,7 +1831,7 @@
               var fbSrc = window.avatarPegawaiSvg(p.Nama_Pegawai);
               return (
                 '<tr data-pid="' + esc(p.ID_Pegawai) + '">' +
-                  '<td><div style="width:48px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--adm-border);background:#0B1528"><img src="' + esc(fSrc) + '" data-fb="' + esc(fbSrc) + '" alt="' + esc(p.Nama_Pegawai) + '" style="width:100%;height:100%;object-fit:cover;object-position:center top"></div></td>' +
+                  '<td><div style="width:48px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--adm-border);background:#0B1528"><img src="' + esc(fSrc) + '" data-raw="' + esc(p.URL_Foto || '') + '" data-fb="' + esc(fbSrc) + '" alt="' + esc(p.Nama_Pegawai) + '" style="width:100%;height:100%;object-fit:cover;object-position:center top"></div></td>' +
                   '<td><b style="display:block">' + esc(p.Nama_Pegawai) + '</b><small class="mono" style="color:var(--amber)">' + (p.NIP ? 'NIP. ' + esc(p.NIP) : 'Tanpa NIP') + '</small></td>' +
                   '<td>' + esc(p.Jabatan) + '</td>' +
                   '<td>' +
@@ -1559,43 +1849,74 @@
                 '</tr>'
               );
             }).join('');
+
+            tb.querySelectorAll('img[data-fb]').forEach(function (im) {
+              pasangFallbackGambar(im, im.getAttribute('data-raw'), function () {
+                im.src = im.getAttribute('data-fb');
+              });
+            });
           }
 
           gambarTabelPeg();
+          renderSimulasiPegawai();
+          mulaiTimerSimulasi();
 
+          ctx.el.querySelector('#btnSimPrev').onclick = function () {
+            var listAktif = daftarPegawaiAktifPreview();
+            var tot = 1 + listAktif.length;
+            simStep = (simStep - 1 + tot) % tot;
+            renderSimulasiPegawai();
+            mulaiTimerSimulasi();
+          };
+          ctx.el.querySelector('#btnSimNext').onclick = function () {
+            var listAktif = daftarPegawaiAktifPreview();
+            var tot = 1 + listAktif.length;
+            simStep = (simStep + 1) % tot;
+            renderSimulasiPegawai();
+            mulaiTimerSimulasi();
+          };
+
+          ctx.el.querySelector('#chkPegWidget').onchange = function () {
+            simpanPengaturanPegawaiSekarang('Status widget Info Pegawai diperbarui.', true);
+          };
+          ctx.el.querySelector('#chkPegSlide').onchange = function () {
+            simStep = 0;
+            renderSimulasiPegawai();
+            mulaiTimerSimulasi();
+            simpanPengaturanPegawaiSekarang('Pengaturan rotasi profil pegawai diperbarui.', true);
+          };
           ctx.el.querySelector('#selModePeg').onchange = function (e) {
             var auto = e.target.value === 'Otomatis';
             var bx = ctx.el.querySelector('#boxAngkaManualPeg');
             bx.style.opacity = auto ? '0.55' : '1';
             bx.style.pointerEvents = auto ? 'none' : 'auto';
+            if (auto) {
+              var ot = hitungOtomatisDariItems();
+              ctx.el.querySelector('#pHadir').value = ot.Hadir;
+              ctx.el.querySelector('#pDL').value = ot.DL;
+              ctx.el.querySelector('#pIzin').value = ot.Izin;
+              ctx.el.querySelector('#pSakit').value = ot.Sakit;
+              ctx.el.querySelector('#pTK').value = ot.TK;
+            }
+            simStep = 0;
+            renderSimulasiPegawai();
+            simpanPengaturanPegawaiSekarang('Sumber angka kehadiran diperbarui ke ' + (auto ? 'Hitung Otomatis.' : 'Input Manual.'), true);
           };
+
+          ['#pHadir', '#pDL', '#pIzin', '#pSakit', '#pTK', '#inpDurRotasiPeg'].forEach(function (sel) {
+            var inp = ctx.el.querySelector(sel);
+            if (inp) {
+              inp.oninput = function () {
+                if (sel === '#inpDurRotasiPeg') mulaiTimerSimulasi();
+                else simStep = 0;
+                renderSimulasiPegawai();
+              };
+            }
+          });
 
           ctx.el.querySelector('#formCfgPegawai').onsubmit = function (e) {
             e.preventDefault();
-            var btn = ctx.el.querySelector('#btnSimpanCfgPeg');
-            btn.disabled = true;
-            T('pengaturan.save', {
-              pengaturan: {
-                Info_Pegawai_Aktif: ctx.el.querySelector('#chkPegWidget').checked ? 'TRUE' : 'FALSE',
-                Pegawai_Slide_Aktif: ctx.el.querySelector('#chkPegSlide').checked ? 'TRUE' : 'FALSE',
-                Mode_Hitung_Pegawai: ctx.el.querySelector('#selModePeg').value,
-                Durasi_Rotasi_Pegawai: ctx.el.querySelector('#inpDurRotasiPeg').value,
-                Pegawai_Hadir: ctx.el.querySelector('#pHadir').value,
-                Pegawai_DL: ctx.el.querySelector('#pDL').value,
-                Pegawai_Izin: ctx.el.querySelector('#pIzin').value,
-                Pegawai_Sakit: ctx.el.querySelector('#pSakit').value,
-                Pegawai_TK: ctx.el.querySelector('#pTK').value
-              }
-            }, {
-              sesudah: [['pegawai.list', {}], ['pengaturan.get', {}], ['display.bundle', {}]]
-            }).then(function () {
-              btn.disabled = false;
-              Toast.tampil('Pengaturan Info Pegawai & Layanan disimpan.', 'ok');
-              AppRouter.muatUlang();
-            }).catch(function (er) {
-              btn.disabled = false;
-              Toast.tampil(er.message, 'err');
-            });
+            simpanPengaturanPegawaiSekarang('Pengaturan Info Pegawai & Layanan disimpan.', false);
           };
 
           ctx.el.querySelector('#inpCariPegawai').oninput = function (e) { st.cari = e.target.value; gambarTabelPeg(); };
@@ -1612,9 +1933,6 @@
             });
             cetakPdfLaporan('Laporan Data Pegawai & Kehadiran SmartDisplay', 'Daftar profil pegawai dan status kehadiran layanan', ['Nama Pegawai', 'NIP', 'Jabatan', 'Status Kehadiran', 'Tampil TV'], rows);
           };
-          ctx.el.querySelectorAll('#tbodyPegawai img[data-fb]').forEach(function (im) {
-            im.onerror = function () { im.onerror = null; im.src = im.getAttribute('data-fb'); };
-          });
 
           var tbP = ctx.el.querySelector('#tbodyPegawai');
           tbP.onclick = function (e) {
@@ -2547,6 +2865,14 @@
       this.tampilkan({ redup: true, jagaScroll: true });
     },
     segarkanDiam: SD.debounce(function () {
+      if (AppRouter.adalahTv()) {
+        var baru = SD.TVStorage.ambil();
+        if (baru) {
+          TVView.bundle = baru;
+          TVView.gambar(document.getElementById('app'));
+        }
+        return;
+      }
       if (AppRouter.halAktif && HalamanAdmin[AppRouter.halAktif]) {
         AppRouter.tampilkan({ redup: false, jagaScroll: true });
       }
@@ -2554,6 +2880,17 @@
   };
 
   window.AppRouter = AppRouter;
+
+  /* Sinkronisasi Lintas-Tab Instan: Saat Admin Menyimpan di Tab 1, Layar TV di Tab 2 Langsung Terupdate */
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === SD.TVStorage.KEY && AppRouter.adalahTv()) {
+      var b = SD.TVStorage.ambil();
+      if (b) {
+        TVView.bundle = b;
+        TVView.gambar(document.getElementById('app'));
+      }
+    }
+  });
 
   /* ---------- Prefetch Niat saat Kursor / Sentuhan Mendekati Menu (Turbo2 §4.4) ---------- */
   var niatTerakhir = {};
