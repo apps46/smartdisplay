@@ -708,8 +708,17 @@
     return String(cfg.Ukuran_Running_Text || '').toUpperCase().indexOf('YT_FULL') >= 0;
   }
 
-  function paketUkuranTeksDenganYoutube(ukuranDasar, suaraFull) {
-    return ukuranDasarRunningText(ukuranDasar) + '|' + (suaraFull ? 'YT_FULL' : 'YT_MUTE');
+  function ambilTemaDisplayTv(cfg) {
+    if (!cfg) return 'klasik';
+    if (cfg.Tema_Display_TV !== undefined && cfg.Tema_Display_TV !== '') {
+      return String(cfg.Tema_Display_TV).toLowerCase() === 'sasirangan' ? 'sasirangan' : 'klasik';
+    }
+    return String(cfg.Ukuran_Running_Text || '').toLowerCase().indexOf('tema_sasirangan') >= 0 ? 'sasirangan' : 'klasik';
+  }
+
+  function paketUkuranTeksDenganYoutube(ukuranDasar, suaraFull, temaTv) {
+    var tm = temaTv || 'klasik';
+    return ukuranDasarRunningText(ukuranDasar) + '|' + (suaraFull ? 'YT_FULL' : 'YT_MUTE') + '|TEMA_' + (tm === 'sasirangan' ? 'sasirangan' : 'klasik');
   }
 
   /* ---------- Pengendali IFrame YouTube (Matikan Subtitle CC 100% & Atur Bisu / Suara Full) ---------- */
@@ -1143,8 +1152,9 @@
       }
 
       var urlLogoTv = cfg.URL_Logo ? resolusiUrlLogoTajam(cfg.URL_Logo) : '';
+      var temaTvAktif = ambilTemaDisplayTv(cfg);
       root.innerHTML =
-        '<div class="tv-screen">' +
+        '<div class="tv-screen ' + (temaTvAktif === 'sasirangan' ? 'tema-sasirangan' : 'tema-klasik') + '">' +
           '<header class="tv-header">' +
             '<div class="tv-brand">' +
               '<div class="tv-logo-box ' + (urlLogoTv ? 'has-logo' : '') + '" id="tvLogoWrap">' +
@@ -1931,7 +1941,7 @@
               T('pengaturan.save', {
                 pengaturan: {
                   Suara_Youtube: modeBaru ? 'FULL' : 'MUTE',
-                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfgPl.Ukuran_Running_Text, modeBaru)
+                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfgPl.Ukuran_Running_Text, modeBaru, ambilTemaDisplayTv(cfgPl))
                 }
               }, {
                 sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
@@ -2412,7 +2422,7 @@
           ctx.el.querySelectorAll('#segSzQuick [data-qsz]').forEach(function (b) {
             b.onclick = function () {
               simpanCepatTicker({
-                Ukuran_Running_Text: paketUkuranTeksDenganYoutube(b.getAttribute('data-qsz'), ytFullSaatIni)
+                Ukuran_Running_Text: paketUkuranTeksDenganYoutube(b.getAttribute('data-qsz'), ytFullSaatIni, ambilTemaDisplayTv(cfgDisp))
               });
             };
           });
@@ -2848,6 +2858,170 @@
       }
     },
 
+    /* ---------- 4D-2. MENU KHUSUS: TEMA DISPLAY TV (TEMA AWAL & TEMA 2 SASIRANGAN BANJAR) ---------- */
+    tema: {
+      judul: 'Tema Display TV',
+      muat: function () { return [['pengaturan.get', {}]]; },
+      render: function (ctx) {
+        return Q('pengaturan.get', {}).then(function (d) {
+          if (ctx.basi()) return;
+          var cfg = Object.assign({}, (d && d.pengaturan) || {});
+          var temaAktif = ambilTemaDisplayTv(cfg);
+          var namaInst = cfg.Nama_Instansi || 'KECAMATAN MATARAMAN';
+          var subInst = cfg.Subjudul_Instansi || 'KABUPATEN BANJAR';
+          var logoPrev = cfg.URL_Logo ? resolusiUrlLogoTajam(cfg.URL_Logo) : LOGO_VEKTOR_BANJAR;
+
+          function kartuMiniTvHtml(kode) {
+            var isSas = kode === 'sasirangan';
+            var bdr = isSas ? 'rgba(232,184,84,0.48)' : 'rgba(42,63,95,0.75)';
+            var aksen = isSas ? '#EAB955' : '#38BDF8';
+            var jamClr = isSas ? '#F5CA63' : '#FFFFFF';
+            var stageBg = isSas
+              ? 'linear-gradient(100deg,rgba(11,19,33,0.84),rgba(15,25,42,0.58)),url(\'./img/sasirangan-banjar.jpg\') center/cover'
+              : 'linear-gradient(135deg,#0B1930 0%,#12284A 100%)';
+            var tickerBg = isSas
+              ? 'linear-gradient(90deg,#121C2E,#1B2840)'
+              : 'linear-gradient(90deg,#050B16,#091428)';
+            var badgeBg = isSas
+              ? 'linear-gradient(135deg,#F7DC94,#C78F2A)'
+              : '#F59E0B';
+
+            return (
+              '<div class="theme-mock-screen ' + kode + '">' +
+                /* Mini Header */
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 10px;border-radius:7px;background:rgba(11,19,34,0.86);border-bottom:1.5px solid ' + bdr + '">' +
+                  '<div style="display:flex;align-items:center;gap:7px;min-width:0">' +
+                    '<img src="' + esc(logoPrev) + '" alt="" style="height:18px;width:auto;object-fit:contain">' +
+                    '<div style="line-height:1.1;min-width:0">' +
+                      '<div style="font-size:6.5px;font-weight:800;color:#F59E0B;letter-spacing:0.08em">' + esc(subInst) + '</div>' +
+                      '<div style="font-size:9px;font-weight:800;color:#FFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(namaInst) + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                  (isSas ? '<div style="flex:1;height:12px;margin:0 10px;opacity:0.45;background:repeating-linear-gradient(90deg,transparent 0 4px,rgba(232,184,84,0.45) 4px 6px,transparent 6px 10px);border-top:1px solid rgba(232,184,84,0.35);border-bottom:1px solid rgba(232,184,84,0.35)"></div>' : '') +
+                  '<div style="font-family:var(--f-mono);font-size:11px;font-weight:800;color:' + jamClr + '">19:45 WITA</div>' +
+                '</div>' +
+
+                /* Mini Main Grid (Identical Layout!) */
+                '<div style="display:grid;grid-template-columns:2.1fr 1fr;gap:8px;min-height:0">' +
+                  '<div style="border-radius:9px;border:1px solid ' + bdr + ';background:' + stageBg + ';padding:10px 12px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden">' +
+                    '<div style="position:absolute;top:0;left:0;width:62%;height:2px;background:' + (isSas ? '#F5CA63' : '#F59E0B') + '"></div>' +
+                    '<img src="' + esc(logoPrev) + '" alt="" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);height:64px;opacity:' + (isSas ? '0.32' : '0.14') + '">' +
+                    '<div style="border-left:2.5px solid #F59E0B;padding-left:8px;max-width:75%">' +
+                      '<span style="display:inline-block;padding:1.5px 6px;border-radius:99px;background:' + badgeBg + ';color:#111;font-size:6.5px;font-weight:800;margin-bottom:4px">✦ PENGUMUMAN RESMI</span>' +
+                      '<div style="font-size:11px;font-weight:800;color:#FFF;line-height:1.2;margin-bottom:3px">Pelaksanaan Pra-Musrenbang</div>' +
+                      '<div style="font-size:7.5px;color:#E2E8F0;line-height:1.35">Layanan &amp; Informasi Publik Terpadu Kecamatan</div>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div style="display:flex;flex-direction:column;gap:5px;min-height:0">' +
+                    '<div style="flex:1;border-radius:7px;border:1px solid ' + bdr + ';background:rgba(13,22,38,0.88);padding:5px 7px;display:flex;flex-direction:column;justify-content:space-between">' +
+                      '<div style="font-size:6.5px;font-weight:800;color:#CBD5E1">JADWAL SHOLAT BERIKUTNYA</div>' +
+                      '<div style="padding:3px 6px;border-radius:5px;background:' + (isSas ? 'rgba(217,164,65,0.24)' : 'rgba(56,189,248,0.16)') + ';border:1px solid ' + (isSas ? 'rgba(232,184,84,0.5)' : 'rgba(56,189,248,0.35)') + ';font-size:8px;font-weight:800;color:' + aksen + '">ISYA • 19:48 WITA</div>' +
+                    '</div>' +
+                    '<div style="flex:1;border-radius:7px;border:1px solid ' + bdr + ';background:rgba(13,22,38,0.88);padding:5px 7px;display:flex;flex-direction:column;justify-content:space-between">' +
+                      '<div style="font-size:6.5px;font-weight:800;color:#CBD5E1">INFO PEGAWAI &amp; LAYANAN</div>' +
+                      '<div style="font-size:7.5px;font-weight:700;color:#34D399">● HADIR <span style="color:#FFF;margin-left:4px">Profil &amp; Foto</span></div>' +
+                    '</div>' +
+                    '<div style="flex:1;border-radius:7px;border:1px solid ' + bdr + ';background:rgba(13,22,38,0.88);padding:5px 7px;display:flex;flex-direction:column;justify-content:space-between">' +
+                      '<div style="font-size:6.5px;font-weight:800;color:#CBD5E1">JADWAL KEGIATAN HARI INI</div>' +
+                      '<div style="font-size:7px;color:#FDE68A">09:30 • Rapat Koordinasi</div>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+
+                /* Mini Footer Ticker */
+                '<div style="display:flex;align-items:center;gap:7px;padding:0 8px;border-radius:6px;background:' + tickerBg + ';border-top:1.5px solid ' + (isSas ? 'rgba(232,184,84,0.68)' : 'rgba(245,158,11,0.45)') + '">' +
+                  '<span style="padding:1.5px 6px;border-radius:99px;background:' + badgeBg + ';color:#111;font-size:6.5px;font-weight:800">INFO TERKINI</span>' +
+                  '<span style="font-size:7.5px;font-weight:700;color:#FFF;white-space:nowrap;overflow:hidden">Selamat Datang di Layanan Informasi Digital — Utamakan Pelayanan Prima</span>' +
+                '</div>' +
+              '</div>'
+            );
+          }
+
+          ctx.el.innerHTML =
+            '<div class="page-head">' +
+              '<div>' +
+                '<h1>Tema Display TV</h1>' +
+                '<p>Pilih suasana visual Layar TV Publik. Tata letak, data, jadwal sholat, adzan, dan seluruh fitur tetap 100% sama tanpa berubah.</p>' +
+              '</div>' +
+              '<a href="#/tv" class="btn btn-amber">' + Ikon('tv', 16) + ' Buka &amp; Lihat Layar TV</a>' +
+            '</div>' +
+
+            '<div class="theme-gallery-grid">' +
+              /* KARTU TEMA 1: TEMA AWAL */
+              '<div class="theme-pick-card ' + (temaAktif === 'klasik' ? 'active' : '') + '" data-pick-tema="klasik">' +
+                kartuMiniTvHtml('klasik') +
+                '<div class="theme-pick-body">' +
+                  '<div>' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">' +
+                      '<h3 style="margin:0;font-size:17px">Tema 1 — Modern Navy Digital (Tema Awal)</h3>' +
+                      (temaAktif === 'klasik'
+                        ? '<span class="pill-live">TEMA AKTIF ✓</span>'
+                        : '<span class="chip-meta">Tersedia</span>') +
+                    '</div>' +
+                    '<p style="margin:0;font-size:13px;color:var(--adm-muted);line-height:1.5">Tampilan awal SmartDisplay bernuansa biru malam modern (*dark glassmorphism*) dengan aksen biru sian dan emas tegas yang bersih dan minimalis.</p>' +
+                  '</div>' +
+                  '<div style="display:flex;justify-content:flex-end;padding-top:6px">' +
+                    '<button type="button" class="btn ' + (temaAktif === 'klasik' ? 'btn-amber' : 'btn-primary') + '" data-btn-tema="klasik" style="width:100%;justify-content:center">' +
+                      Ikon(temaAktif === 'klasik' ? 'check' : 'palette', 16) + ' ' +
+                      (temaAktif === 'klasik' ? 'Sedang Digunakan di Layar TV' : 'Aktifkan Tema 1 (Tema Awal)') +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+
+              /* KARTU TEMA 2: SASIRANGAN BANJAR & ORNAMEN EMAS */
+              '<div class="theme-pick-card ' + (temaAktif === 'sasirangan' ? 'active' : '') + '" data-pick-tema="sasirangan">' +
+                kartuMiniTvHtml('sasirangan') +
+                '<div class="theme-pick-body">' +
+                  '<div>' +
+                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px">' +
+                      '<h3 style="margin:0;font-size:17px">Tema 2 — Sasirangan Banjar &amp; Ornamen Emas</h3>' +
+                      (temaAktif === 'sasirangan'
+                        ? '<span class="pill-live">TEMA AKTIF ✓</span>'
+                        : '<span class="chip-meta" style="color:var(--amber);border-color:rgba(245,158,11,0.4)">Khas Kab. Banjar</span>') +
+                    '</div>' +
+                    '<p style="margin:0;font-size:13px;color:var(--adm-muted);line-height:1.5">Memadukan tekstur kain Sasirangan khas Banjar dengan pita ukiran emas pada header &amp; running text, jam digital emas, bingkai kartu berornamen sudut emas, serta tata letak yang tetap identik.</p>' +
+                  '</div>' +
+                  '<div style="display:flex;justify-content:flex-end;padding-top:6px">' +
+                    '<button type="button" class="btn ' + (temaAktif === 'sasirangan' ? 'btn-amber' : 'btn-primary') + '" data-btn-tema="sasirangan" style="width:100%;justify-content:center">' +
+                      Ikon(temaAktif === 'sasirangan' ? 'check' : 'palette', 16) + ' ' +
+                      (temaAktif === 'sasirangan' ? 'Sedang Digunakan di Layar TV' : 'Aktifkan Tema 2 (Sasirangan Banjar)') +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+
+          ctx.el.querySelectorAll('[data-btn-tema]').forEach(function (btn) {
+            btn.onclick = function () {
+              var pilih = btn.getAttribute('data-btn-tema') === 'sasirangan' ? 'sasirangan' : 'klasik';
+              btn.disabled = true;
+              btn.textContent = 'Menerapkan Tema…';
+              T('pengaturan.save', {
+                pengaturan: {
+                  Tema_Display_TV: pilih,
+                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfg.Ukuran_Running_Text, apakahSuaraYoutubeFull(cfg), pilih)
+                }
+              }, {
+                sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
+              }).then(function () {
+                Toast.tampil(
+                  pilih === 'sasirangan'
+                    ? 'Tema 2 (Sasirangan Banjar & Ornamen Emas) aktif di Layar TV!'
+                    : 'Tema 1 (Tema Awal Modern Navy) aktif di Layar TV!',
+                  'ok'
+                );
+                AppRouter.muatUlang();
+              }).catch(function (er) {
+                btn.disabled = false;
+                Toast.tampil(er.message, 'err');
+              });
+            };
+          });
+        });
+      }
+    },
+
     /* ---------- 4E. UPLOAD LOGO, PENGINGAT SHOLAT & SANDI MUDAH ---------- */
     pengaturan: {
       judul: 'Upload Logo, Sholat & Keamanan',
@@ -2864,6 +3038,7 @@
           var kecepatanVal = cfg.Kecepatan_Running_Text || 'Normal';
           var ukuranTeksVal = ukuranDasarRunningText(cfg.Ukuran_Running_Text || 'Besar');
           var suaraYoutubeVal = apakahSuaraYoutubeFull(cfg);
+          var temaTvVal = ambilTemaDisplayTv(cfg);
           var suaraAdzanVal = apakahSuaraAdzanAktif(cfg);
           var angkaDurasiAdzan = Math.max(15, parseInt(cfg.Durasi_Masuk_Waktu_Detik || '210', 10) || 210);
 
@@ -3300,8 +3475,9 @@
                 Interval_Sync_Menit: ctx.el.querySelector('#selIntervalSync').value,
                 Zona_Waktu: ctx.el.querySelector('#selZonaWaktu').value,
                 Kecepatan_Running_Text: kecepatanVal,
+                Tema_Display_TV: temaTvVal,
                 Suara_Youtube: suaraYoutubeVal ? 'FULL' : 'MUTE',
-                Ukuran_Running_Text: paketUkuranTeksDenganYoutube(ukuranTeksVal, suaraYoutubeVal)
+                Ukuran_Running_Text: paketUkuranTeksDenganYoutube(ukuranTeksVal, suaraYoutubeVal, temaTvVal)
               }
             };
             if (logoBase64Pending) payload.logoBase64 = logoBase64Pending;
@@ -3469,7 +3645,7 @@
               return T('pengaturan.save', {
                 pengaturan: {
                   Suara_Youtube: ytSuaraModal ? 'FULL' : 'MUTE',
-                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfgSaatIni && cfgSaatIni.Ukuran_Running_Text, ytSuaraModal)
+                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfgSaatIni && cfgSaatIni.Ukuran_Running_Text, ytSuaraModal, ambilTemaDisplayTv(cfgSaatIni || {}))
                 }
               }, {
                 sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
@@ -3716,6 +3892,7 @@
                 '</div>' +
                 '<nav class="adm-nav">' +
                   '<a class="adm-nav-link" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + ' Dashboard</a>' +
+                  '<a class="adm-nav-link" data-nav="tema" href="#/admin/tema">' + Ikon('palette', 18) + ' Tema Display TV</a>' +
                   '<a class="adm-nav-link" data-nav="playlist" href="#/admin/playlist">' + Ikon('play', 18) + ' Playlist Konten</a>' +
                   '<a class="adm-nav-link" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + ' Jadwal Kegiatan</a>' +
                   '<a class="adm-nav-link" data-nav="teks" href="#/admin/teks">' + Ikon('megaphone', 18) + ' Running Text</a>' +
@@ -3746,12 +3923,13 @@
             '</div>' +
 
             '<nav class="adm-bottom-nav" aria-label="Menu Bawah Mobile">' +
-              '<a class="adm-bnav-item" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + '<span>Dashboard</span></a>' +
+              '<a class="adm-bnav-item" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + '<span>Home</span></a>' +
+              '<a class="adm-bnav-item" data-nav="tema" href="#/admin/tema">' + Ikon('palette', 18) + '<span>Tema TV</span></a>' +
               '<a class="adm-bnav-item" data-nav="playlist" href="#/admin/playlist">' + Ikon('play', 18) + '<span>Playlist</span></a>' +
               '<a class="adm-bnav-item" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + '<span>Jadwal</span></a>' +
               '<a class="adm-bnav-item" data-nav="teks" href="#/admin/teks">' + Ikon('megaphone', 18) + '<span>Teks</span></a>' +
               '<a class="adm-bnav-item" data-nav="pegawai" href="#/admin/pegawai">' + Ikon('users', 18) + '<span>Pegawai</span></a>' +
-              '<a class="adm-bnav-item" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('sliders', 18) + '<span>Logo/Sholat</span></a>' +
+              '<a class="adm-bnav-item" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('sliders', 18) + '<span>Sholat</span></a>' +
             '</nav>' +
           '</div>';
 
@@ -3782,7 +3960,7 @@
 
         /* Idle Prefetch seluruh menu Admin agar klik pertama instan (< 80 ms, 0 tunggu) */
         Data.prefetch(
-          ['dashboard', 'playlist', 'jadwal', 'teks', 'pegawai', 'pengaturan'].reduce(function (acc, k) {
+          ['dashboard', 'tema', 'playlist', 'jadwal', 'teks', 'pegawai', 'pengaturan'].reduce(function (acc, k) {
             return acc.concat(HalamanAdmin[k].muat({}));
           }, [])
         );

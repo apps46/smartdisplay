@@ -62,6 +62,7 @@
         Interval_Sync_Menit: '3',
         Kecepatan_Running_Text: 'Normal',
         Ukuran_Running_Text: 'Besar',
+        Tema_Display_TV: 'klasik',
         Suara_Youtube: 'MUTE',
         Sholat_Aktif: 'TRUE',
         Suara_Adzan_Aktif: 'TRUE',
