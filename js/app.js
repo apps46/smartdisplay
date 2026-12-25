@@ -40,6 +40,9 @@
     return m ? m[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(s) ? s : '');
   }
 
+  var LOGO_VEKTOR_BANJAR = './img/logo-banjar.svg';
+  var ID_LOGO_LAMA_LOWRES = '1abye0xVSriUwO_mWsQ-YuAIIl1B3B7CP';
+
   function normalisasiUrlGambar(url) {
     var s = String(url || '').trim();
     if (!s || s.indexOf('data:') === 0) return s;
@@ -50,15 +53,35 @@
     return s;
   }
 
-  function urlAlternatifDrive(url) {
-    var id = ekstrakDriveId(url);
-    return id ? ('https://lh3.googleusercontent.com/d/' + id + '=w1000') : '';
+  /* Khusus Logo Instansi: Otomatis Upgrade ke Vektor SVG Anti-Pecah / Resolusi Asli Penuh (=s0 / s2560) */
+  function resolusiUrlLogoTajam(url) {
+    var s = String(url || '').trim();
+    if (!s) return '';
+    if (s === 'vector:banjar' || s.indexOf('logo-banjar.svg') >= 0 || s.indexOf(ID_LOGO_LAMA_LOWRES) >= 0) {
+      return LOGO_VEKTOR_BANJAR;
+    }
+    if (s.indexOf('data:') === 0) return s;
+    var id = ekstrakDriveId(s);
+    if (id) {
+      return 'https://lh3.googleusercontent.com/d/' + id + '=s0';
+    }
+    return s;
   }
 
-  function pasangFallbackGambar(imgEl, rawUrl, finalFallbackFn) {
+  function urlAlternatifDrive(url, resolusiPenuh) {
+    var s = String(url || '').trim();
+    if (s.indexOf(ID_LOGO_LAMA_LOWRES) >= 0) return LOGO_VEKTOR_BANJAR;
+    var id = ekstrakDriveId(s);
+    if (!id) return '';
+    return resolusiPenuh
+      ? ('https://drive.google.com/thumbnail?id=' + id + '&sz=s2560')
+      : ('https://lh3.googleusercontent.com/d/' + id + '=w1600');
+  }
+
+  function pasangFallbackGambar(imgEl, rawUrl, finalFallbackFn, resolusiPenuh) {
     if (!imgEl) return;
     var sudahCobaAlt = false;
-    var altDrive = urlAlternatifDrive(rawUrl);
+    var altDrive = urlAlternatifDrive(rawUrl, resolusiPenuh);
     imgEl.onerror = function () {
       if (!sudahCobaAlt && altDrive && imgEl.src !== altDrive) {
         sudahCobaAlt = true;
@@ -70,32 +93,43 @@
     };
   }
 
-  /* ---------- Kompresi Gambar Client-Side via Canvas (Maks 1920x1080, < 1.5 MB) ---------- */
+  /* ---------- Kompresi Gambar Client-Side via Canvas (Ultra-HD Bicubic High Quality & Vektor SVG Utuh) ---------- */
   function kompresGambar(file, maxW, maxH, jagaTransparan) {
     maxW = maxW || 1920;
     maxH = maxH || 1080;
     return new Promise(function (resolve, reject) {
       if (!file || !/^image\//.test(file.type)) {
-        reject(new Error('Pilih berkas gambar berformat JPG, PNG, atau WebP.'));
+        reject(new Error('Pilih berkas gambar berformat SVG, PNG, JPG, atau WebP.'));
         return;
       }
       var reader = new FileReader();
       reader.onerror = function () { reject(new Error('Gagal membaca berkas gambar.')); };
       reader.onload = function () {
+        /* Bila berkas adalah Vektor SVG, pertahankan 100% vektor murni tanpa rasterisasi canvas agar tidak pernah pecah di TV 4K/8K */
+        if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '')) {
+          resolve(reader.result);
+          return;
+        }
         var img = new Image();
         img.onerror = function () { reject(new Error('Berkas gambar rusak atau tidak didukung.')); };
         img.onload = function () {
           var w = img.width, h = img.height;
           var r = Math.min(1, maxW / w, maxH / h);
-          var cw = Math.round(w * r), ch = Math.round(h * r);
+          /* Bila logo bitmap beresolusi kecil (< 600px) diunggah untuk TV besar, tingkatkan kanvas multi-step bicubic high-quality */
+          if (jagaTransparan && Math.max(w, h) < 600 && Math.max(w, h) > 0) {
+            r = Math.min(2.5, 1200 / Math.max(w, h));
+          }
+          var cw = Math.max(1, Math.round(w * r)), ch = Math.max(1, Math.round(h * r));
           var cv = document.createElement('canvas');
           cv.width = cw;
           cv.height = ch;
           var ctx = cv.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(img, 0, 0, cw, ch);
-          var pakaiPng = jagaTransparan || ((file.type === 'image/png' || file.type === 'image/webp') && cw <= 800);
+          var pakaiPng = jagaTransparan || ((file.type === 'image/png' || file.type === 'image/webp') && cw <= 2048);
           var mimeOut = pakaiPng ? 'image/png' : 'image/jpeg';
-          resolve(pakaiPng ? cv.toDataURL('image/png') : cv.toDataURL(mimeOut, 0.84));
+          resolve(pakaiPng ? cv.toDataURL('image/png') : cv.toDataURL(mimeOut, 0.9));
         };
         img.src = reader.result;
       };
@@ -1108,13 +1142,13 @@
           '</section>';
       }
 
-      var urlLogoTv = cfg.URL_Logo ? normalisasiUrlGambar(cfg.URL_Logo) : '';
+      var urlLogoTv = cfg.URL_Logo ? resolusiUrlLogoTajam(cfg.URL_Logo) : '';
       root.innerHTML =
         '<div class="tv-screen">' +
           '<header class="tv-header">' +
             '<div class="tv-brand">' +
               '<div class="tv-logo-box ' + (urlLogoTv ? 'has-logo' : '') + '" id="tvLogoWrap">' +
-                (urlLogoTv ? '<img id="tvLogoImg" src="' + esc(urlLogoTv) + '" alt="Logo Instansi">' : Ikon('building', 30)) +
+                (urlLogoTv ? '<img id="tvLogoImg" src="' + esc(urlLogoTv) + '" decoding="sync" alt="Logo Instansi">' : Ikon('building', 30)) +
               '</div>' +
               '<div class="tv-brand-txt">' +
                 '<div class="tv-eyebrow">' + esc(cfg.Subjudul_Instansi || 'INSTANSI') + '</div>' +
@@ -1179,7 +1213,7 @@
             lw.classList.remove('has-logo');
             lw.innerHTML = Ikon('building', 30);
           }
-        });
+        }, true);
       }
 
       var pegCardEl = document.getElementById('tvPegCard');
@@ -1362,7 +1396,7 @@
       stage.style.setProperty('--slide-dur', durSlide + 's');
       if (meta) meta.textContent = 'SLIDE ' + (this.slideIdx + 1) + ' OF ' + slides.length + ' • LIVE DISPLAY';
 
-      var logoWatermarkUrl = cfg.URL_Logo ? normalisasiUrlGambar(cfg.URL_Logo) : '';
+      var logoWatermarkUrl = cfg.URL_Logo ? resolusiUrlLogoTajam(cfg.URL_Logo) : '';
       var nomorChip = String(this.slideIdx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
 
       var ytSuaraFull = apakahSuaraYoutubeFull(cfg);
@@ -1440,7 +1474,7 @@
       if (wmImgEl) {
         pasangFallbackGambar(wmImgEl, cfg.URL_Logo, function () {
           wmImgEl.parentNode.innerHTML = Ikon('building', 140);
-        });
+        }, true);
       }
 
       if (dots) {
@@ -2873,20 +2907,25 @@
                 '<div style="display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:18px;align-items:center;padding:16px;border-radius:12px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:18px">' +
                   '<div style="display:flex;align-items:center;gap:16px">' +
                     '<div class="adm-logo-preview" id="boxLogoPrev">' +
-                      (cfg.URL_Logo ? '<img src="' + esc(normalisasiUrlGambar(cfg.URL_Logo)) + '" alt="Logo">' : Ikon('building', 34)) +
+                      (cfg.URL_Logo ? '<img src="' + esc(resolusiUrlLogoTajam(cfg.URL_Logo)) + '" alt="Logo">' : Ikon('building', 34)) +
                     '</div>' +
                     '<div>' +
-                      '<b style="font-size:14.5px;display:block" id="txtNamaLogo">' + (cfg.URL_Logo ? 'Logo Instansi Aktif ✓ (Tampil Utuh & Besar)' : 'Belum Ada Logo Kustom') + '</b>' +
-                      '<small style="font-size:12px;color:var(--adm-muted)">Mendukung PNG transparan, JPG, WebP (tanpa terpotong)</small>' +
+                      '<b style="font-size:14.5px;display:block" id="txtNamaLogo">' +
+                        (cfg.URL_Logo
+                          ? (resolusiUrlLogoTajam(cfg.URL_Logo) === LOGO_VEKTOR_BANJAR ? 'Logo Vektor Ultra-HD Aktif ✓ (Anti-Pecah TV 4K)' : 'Logo Instansi Resolusi Tinggi Aktif ✓')
+                          : 'Belum Ada Logo Kustom') +
+                      '</b>' +
+                      '<small style="font-size:12px;color:var(--adm-muted)">Mendukung SVG Vektor (direkomendasikan untuk TV Besar 4K), PNG Ultra-HD, WebP</small>' +
                     '</div>' +
                   '</div>' +
                   '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;align-items:center">' +
+                    '<button type="button" class="btn btn-sm" id="btnPakaiVektorBanjar" style="border-color:rgba(52,211,153,0.5);color:#34D399">' + Ikon('check', 15) + ' Vektor HD Kab. Banjar (4K)</button>' +
                     '<label class="btn btn-amber" style="cursor:pointer">' +
-                      '<input type="file" id="fileLogo" accept="image/*" hidden>' +
-                      Ikon('upload', 16) + ' Upload Logo Instansi' +
+                      '<input type="file" id="fileLogo" accept=".svg,image/svg+xml,image/*" hidden>' +
+                      Ikon('upload', 16) + ' Upload Logo HD / SVG' +
                     '</label>' +
                     (cfg.URL_Logo ? '<button type="button" class="btn btn-sm" id="btnResetLogo">Reset Logo</button>' : '') +
-                    '<input id="inpUrlLogoManual" class="inp" style="max-width:250px" placeholder="Atau tempel URL logo…" value="' + esc((cfg.URL_Logo && cfg.URL_Logo.indexOf('data:') !== 0) ? cfg.URL_Logo : '') + '">' +
+                    '<input id="inpUrlLogoManual" class="inp" style="max-width:240px" placeholder="Atau tempel URL logo…" value="' + esc((cfg.URL_Logo && cfg.URL_Logo.indexOf('data:') !== 0) ? cfg.URL_Logo : '') + '">' +
                   '</div>' +
                 '</div>' +
 
@@ -3119,6 +3158,24 @@
           }
 
           var hapusLogoFlag = false;
+          var btnPakaiVektor = ctx.el.querySelector('#btnPakaiVektorBanjar');
+          if (btnPakaiVektor) {
+            btnPakaiVektor.onclick = function () {
+              hapusLogoFlag = false;
+              logoBase64Pending = '';
+              ctx.el.querySelector('#inpUrlLogoManual').value = LOGO_VEKTOR_BANJAR;
+              ctx.el.querySelector('#boxLogoPrev').innerHTML = '<img src="' + LOGO_VEKTOR_BANJAR + '" alt="Logo Vektor Kab. Banjar">';
+              ctx.el.querySelector('#txtNamaLogo').textContent = 'Logo Vektor Ultra-HD Kab. Banjar Aktif ✓';
+              T('pengaturan.save', {
+                pengaturan: { URL_Logo: LOGO_VEKTOR_BANJAR }
+              }, {
+                sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
+              }).then(function () {
+                Toast.tampil('Logo Vektor Ultra-HD Kab. Banjar diterapkan (Tajam & Anti-Pecah di TV 4K).', 'ok');
+              }).catch(function (er) { Toast.tampil(er.message, 'err'); });
+            };
+          }
+
           var btnResetLogo = ctx.el.querySelector('#btnResetLogo');
           if (btnResetLogo) {
             btnResetLogo.onclick = function () {
@@ -3161,12 +3218,22 @@
           ctx.el.querySelector('#fileLogo').onchange = function (e) {
             var f = e.target.files && e.target.files[0];
             if (!f) return;
-            kompresGambar(f, 640, 640, true).then(function (b64) {
+            kompresGambar(f, 2048, 2048, true).then(function (b64) {
               hapusLogoFlag = false;
-              logoBase64Pending = b64;
+              if (f.type === 'image/svg+xml' || /\.svg$/i.test(f.name || '')) {
+                /* Simpan SVG kecil langsung atau via Drive tanpa menurunkan ketajaman vektor */
+                if (b64.length <= 45000) {
+                  logoBase64Pending = '';
+                  ctx.el.querySelector('#inpUrlLogoManual').value = b64;
+                } else {
+                  logoBase64Pending = b64;
+                }
+              } else {
+                logoBase64Pending = b64;
+              }
               ctx.el.querySelector('#boxLogoPrev').innerHTML = '<img src="' + b64 + '" alt="Logo">';
-              ctx.el.querySelector('#txtNamaLogo').textContent = f.name + ' (Klik Simpan untuk menerapkan)';
-              Toast.tampil('Logo siap disimpan (transparansi & resolusi terjaga). Klik Simpan.', 'info');
+              ctx.el.querySelector('#txtNamaLogo').textContent = f.name + ' — Resolusi Ultra-HD (Klik Simpan)';
+              Toast.tampil('Logo Ultra-HD siap disimpan (ketajaman TV besar terjaga). Klik Simpan.', 'info');
             }).catch(function (er) { Toast.tampil(er.message, 'err'); });
           };
 
