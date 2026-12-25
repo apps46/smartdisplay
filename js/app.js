@@ -785,6 +785,103 @@
     return map[st] || 'HADIR';
   }
 
+  function menitDariJam(jamStr) {
+    var m = String(jamStr || '').match(/^(\d{1,2}):(\d{2})/);
+    return m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) : -1;
+  }
+
+  function evaluasiStatusJadwal(j, nowDate, hariIniStr) {
+    var d = nowDate || new Date();
+    var ymdSkrg = hariIniStr || (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'));
+    var tglJ = String((j && j.Tanggal) || '').slice(0, 10);
+    var mMulai = menitDariJam(j && j.Waktu_Mulai);
+    var mSelesai = menitDariJam(j && j.Waktu_Selesai);
+    var mSkrg = d.getHours() * 60 + d.getMinutes();
+
+    if (tglJ && tglJ > ymdSkrg) {
+      return { kode: 'upcoming', label: 'AGENDA ' + formatTglPendek(tglJ).toUpperCase(), persen: 0 };
+    }
+    if (tglJ && tglJ < ymdSkrg) {
+      return { kode: 'done', label: 'SELESAI', persen: 100 };
+    }
+    if (mMulai >= 0 && mSelesai >= mMulai) {
+      if (mSkrg >= mMulai && mSkrg <= mSelesai) {
+        var dur = Math.max(1, mSelesai - mMulai);
+        var pct = Math.min(100, Math.max(8, Math.round(((mSkrg - mMulai) / dur) * 100)));
+        return { kode: 'live', label: 'SEDANG BERLANGSUNG', persen: pct };
+      }
+      if (mSkrg > mSelesai) {
+        return { kode: 'done', label: 'SELESAI HARI INI', persen: 100 };
+      }
+    }
+    return { kode: 'upcoming', label: 'AGENDA HARI INI', persen: 0 };
+  }
+
+  function renderKartuJadwalStageHtml(listJadwal, step, zona, hariIniStr) {
+    var now = new Date();
+    if (!listJadwal || !listJadwal.length) {
+      return (
+        '<div class="tv-jdw-empty">' +
+          '<div class="tv-jdw-empty-ic">' + Ikon('calendar', 20) + '</div>' +
+          '<div>' +
+            '<b>Pelayanan Publik Berjalan Normal</b>' +
+            '<small>Belum ada jadwal rapat atau agenda khusus hari ini.</small>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    var totalStep = 1 + listJadwal.length;
+    var sIdx = ((step % totalStep) + totalStep) % totalStep;
+
+    /* Step 0: Tampilan Daftar Timeline Beranimasi */
+    if (sIdx === 0) {
+      var tampilList = listJadwal.slice(0, 3);
+      return (
+        '<div class="tv-jadwal-list">' +
+          tampilList.map(function (j, idx) {
+            var st = evaluasiStatusJadwal(j, now, hariIniStr);
+            var rentang = esc(j.Waktu_Mulai) + (j.Waktu_Selesai && j.Waktu_Selesai !== j.Waktu_Mulai ? ' - ' + esc(j.Waktu_Selesai) : '');
+            var cls = st.kode === 'live' ? 'is-live' : (st.kode === 'done' ? 'is-done' : '');
+            return (
+              '<div class="tv-jdw-item ' + cls + '" style="animation-delay:' + (idx * 0.08).toFixed(2) + 's">' +
+                '<span class="time-pill">' + rentang + '</span>' +
+                '<div class="tv-jadwal-info">' +
+                  '<b>' + esc(j.Nama_Kegiatan) + '</b>' +
+                  '<span class="tv-jadwal-loc">' + Ikon('mapPin', 12) + ' ' + esc(j.Lokasi_Ruang || 'Kantor Instansi') +
+                    (st.kode === 'live' ? ' • <strong style="color:#6EE7B7">BERLANGSUNG</strong>' : '') +
+                  '</span>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('') +
+        '</div>'
+      );
+    }
+
+    /* Step 1..N: Kartu Sorotan Detail Kegiatan Bergantian */
+    var item = listJadwal[sIdx - 1];
+    var stSpot = evaluasiStatusJadwal(item, now, hariIniStr);
+    var jamTeks = esc(item.Waktu_Mulai) + (item.Waktu_Selesai && item.Waktu_Selesai !== item.Waktu_Mulai ? ' – ' + esc(item.Waktu_Selesai) : '') + ' ' + esc(zona || 'WITA');
+    return (
+      '<div class="tv-jdw-spotlight ' + (stSpot.kode === 'live' ? 'is-live' : '') + '">' +
+        '<span class="tv-jdw-spot-wm">' + Ikon('calendar', 78) + '</span>' +
+        '<div class="tv-jdw-spot-top">' +
+          '<span class="tv-jdw-status-pill ' + stSpot.kode + '"><i></i> ' + esc(stSpot.label) + '</span>' +
+          '<span class="tv-jdw-spot-time">' + Ikon('clock', 13) + ' ' + jamTeks + '</span>' +
+        '</div>' +
+        '<div class="tv-jdw-spot-title">' + esc(item.Nama_Kegiatan) + '</div>' +
+        '<div class="tv-jdw-spot-meta">' +
+          '<span>' + Ikon('mapPin', 13) + ' ' + esc(item.Lokasi_Ruang || 'Ruang Pelayanan Utama') + '</span>' +
+          (item.Keterangan ? '<span style="color:#CBD5E1">' + Ikon('fileText', 13) + ' ' + esc(item.Keterangan) + '</span>' : '') +
+        '</div>' +
+        (stSpot.kode === 'live'
+          ? '<div class="tv-jdw-live-bar"><i style="width:' + stSpot.persen + '%"></i></div>'
+          : '') +
+      '</div>'
+    );
+  }
+
   /* ============================================================================
      1. LAYAR TV PUBLIK (16:9 DIGITAL SIGNAGE)
      ============================================================================ */
@@ -792,12 +889,15 @@
     bundle: null,
     slideIdx: 0,
     pegStep: 0,
+    jdwStep: 0,
     slideTimer: null,
     pegTimer: null,
+    jdwTimer: null,
     clockTimer: null,
     syncTimer: null,
     nextSlideAt: 0,
     nextPegAt: 0,
+    nextJdwAt: 0,
     dijedaSholat: false,
     pasang: function (root) {
       var self = this;
@@ -845,10 +945,12 @@
     bersihkanTimer: function () {
       clearTimeout(this.slideTimer);
       clearTimeout(this.pegTimer);
+      clearTimeout(this.jdwTimer);
       clearInterval(this.clockTimer);
       clearInterval(this.syncTimer);
       this.nextSlideAt = 0;
       this.nextPegAt = 0;
+      this.nextJdwAt = 0;
       this.dijedaSholat = false;
     },
     jedaMedia: function () {
@@ -856,6 +958,7 @@
       this.dijedaSholat = true;
       clearTimeout(this.slideTimer);
       clearTimeout(this.pegTimer);
+      clearTimeout(this.jdwTimer);
       var vid = document.querySelector('.tv-stage-body video');
       if (vid && !vid.paused) { try { vid.pause(); } catch (e) {} }
       var yt = document.getElementById('tvYtPlayer');
@@ -877,6 +980,7 @@
       if (AppRouter && AppRouter.adalahTv()) {
         this.jadwalkanSlideBerikut();
         this.jadwalkanPegawaiBerikut();
+        this.jadwalkanJadwalBerikut();
       }
     },
     daftarPegawaiRotasi: function () {
@@ -924,6 +1028,14 @@
           else if (nowMs >= this.nextPegAt + 350) {
             this.pegStep = (this.pegStep + 1) % (1 + listPeg.length);
             this.renderPegawaiStep();
+          }
+        }
+        var listJdw = (this.bundle && this.bundle.jadwal) || [];
+        if (listJdw.length > 0) {
+          if (!this.nextJdwAt) this.jadwalkanJadwalBerikut();
+          else if (nowMs >= this.nextJdwAt + 350) {
+            this.jdwStep = (this.jdwStep + 1) % (1 + listJdw.length);
+            this.renderJadwalStep();
           }
         }
       }
@@ -996,19 +1108,6 @@
           '</section>';
       }
 
-      var listJadwal = b.jadwal || [];
-      var htmlJadwalRows = listJadwal.length
-        ? listJadwal.map(function (j) {
-            var rentang = esc(j.Waktu_Mulai) + (j.Waktu_Selesai && j.Waktu_Selesai !== j.Waktu_Mulai ? ' - ' + esc(j.Waktu_Selesai) : '');
-            return (
-              '<div class="tv-jadwal-row">' +
-                '<span class="time-pill">' + rentang + '</span>' +
-                '<div class="tv-jadwal-info"><b>' + esc(j.Nama_Kegiatan) + '</b><small>' + esc(j.Lokasi_Ruang || '') + '</small></div>' +
-              '</div>'
-            );
-          }).join('')
-        : '<div style="color:#94A3B8;font-size:13.5px;padding:12px 0">Belum ada jadwal kegiatan hari ini.</div>';
-
       var urlLogoTv = cfg.URL_Logo ? normalisasiUrlGambar(cfg.URL_Logo) : '';
       root.innerHTML =
         '<div class="tv-screen">' +
@@ -1053,9 +1152,10 @@
             '<aside class="tv-side">' +
               htmlSholatCard +
               htmlPegawaiCard +
-              '<section class="tv-card tv-jadwal-card">' +
+              '<section class="tv-card tv-jadwal-card" id="tvJadwalCard" title="Klik untuk melihat sorotan jadwal kegiatan berikutnya">' +
                 '<div class="tv-card-head"><div class="tv-card-title">' + Ikon('calendar', 16) + ' JADWAL KEGIATAN HARI INI</div></div>' +
-                '<div class="tv-jadwal-list">' + htmlJadwalRows + '</div>' +
+                '<div class="tv-jdw-progress" id="tvJdwProg" hidden><i></i></div>' +
+                '<div class="tv-jadwal-stage" id="tvJadwalStage"></div>' +
               '</section>' +
             '</aside>' +
           '</main>' +
@@ -1093,6 +1193,17 @@
         };
       }
 
+      var jdwCardEl = document.getElementById('tvJadwalCard');
+      if (jdwCardEl) {
+        var selfTvJ = this;
+        jdwCardEl.onclick = function () {
+          var lj = (selfTvJ.bundle && selfTvJ.bundle.jadwal) || [];
+          if (!lj.length) return;
+          selfTvJ.jdwStep = (selfTvJ.jdwStep + 1) % (1 + lj.length);
+          selfTvJ.renderJadwalStep();
+        };
+      }
+
       var btnFull = document.getElementById('btnTvFull');
       if (btnFull) {
         btnFull.onclick = function () {
@@ -1105,8 +1216,48 @@
       }
 
       this.pegStep = 0;
+      this.jdwStep = 0;
       this.renderSlideAktif();
       this.renderPegawaiStep();
+      this.renderJadwalStep();
+    },
+    renderJadwalStep: function () {
+      var stage = document.getElementById('tvJadwalStage');
+      var progEl = document.getElementById('tvJdwProg');
+      if (!stage) return;
+      var b = this.bundle || {};
+      var cfg = b.pengaturan || {};
+      var listJadwal = Array.isArray(b.jadwal) ? b.jadwal : [];
+      var totalStep = 1 + listJadwal.length;
+      if (this.jdwStep >= totalStep || this.jdwStep < 0) this.jdwStep = 0;
+
+      var durJdw = 6;
+      if (progEl) {
+        if (listJadwal.length > 0) {
+          progEl.hidden = false;
+          progEl.style.setProperty('--jdw-dur', durJdw + 's');
+          progEl.innerHTML = '<i></i>';
+        } else {
+          progEl.hidden = true;
+        }
+      }
+      stage.innerHTML = renderKartuJadwalStageHtml(listJadwal, this.jdwStep, cfg.Zona_Waktu || 'WITA', b.hariIni || '');
+      this.jadwalkanJadwalBerikut();
+    },
+    jadwalkanJadwalBerikut: function () {
+      var self = this;
+      clearTimeout(this.jdwTimer);
+      var listJadwal = (this.bundle && this.bundle.jadwal) || [];
+      if (this.dijedaSholat || !listJadwal.length) {
+        this.nextJdwAt = 0;
+        return;
+      }
+      var dur = 6;
+      this.nextJdwAt = Date.now() + dur * 1000;
+      this.jdwTimer = setTimeout(function () {
+        self.jdwStep = (self.jdwStep + 1) % (1 + listJadwal.length);
+        self.renderJadwalStep();
+      }, dur * 1000);
     },
     renderPegawaiStep: function () {
       var stage = document.getElementById('tvPegStage');
@@ -1449,7 +1600,7 @@
      ============================================================================ */
   var HST = {
     playlist: { cari: '', status: 'Semua', tipe: 'Semua' },
-    jadwal: { tab: 'jadwal', cari: '', dari: '', sampai: '' },
+    jadwal: { filterMode: 'semua', cari: '', dari: '', sampai: '', _simTimer: null },
     pegawai: { cari: '' }
   };
 
@@ -1579,7 +1730,12 @@
             '</div>' +
 
             '<div class="card">' +
-              '<div class="chart-head" style="margin-bottom:6px"><div><h3>Agenda Tayang Hari Ini</h3><small>Daftar kegiatan yang ditampilkan pada sidebar TV Lobi Utama</small></div><a href="#/admin/jadwal" style="font-size:13.5px;font-weight:600;color:var(--cyan)">Kelola Jadwal →</a></div>' +
+              '<div class="chart-head" style="margin-bottom:6px;flex-wrap:wrap;gap:10px">' +
+                '<div><h3>Agenda Tayang Hari Ini</h3><small>Daftar kegiatan yang ditampilkan pada sidebar TV Lobi Utama</small></div>' +
+                '<div style="display:flex;align-items:center;gap:10px">' +
+                  '<a href="#/admin/jadwal" class="btn btn-amber btn-sm">' + Ikon('plus', 15) + ' Input Jadwal Kegiatan Hari Ini</a>' +
+                '</div>' +
+              '</div>' +
               agendaHtml +
             '</div>';
 
@@ -1803,70 +1959,368 @@
       }
     },
 
-    /* ---------- 4C. JADWAL KEGIATAN & RUNNING TEXT ---------- */
+    /* ---------- 4C. MENU KHUSUS: PENGINPUTAN JADWAL KEGIATAN HARI INI ---------- */
     jadwal: {
-      judul: 'Jadwal Kegiatan & Running Text',
-      muat: function () { return [['jadwal.list', {}], ['teks.list', {}], ['pengaturan.get', {}]]; },
+      judul: 'Jadwal Kegiatan Hari Ini',
+      muat: function () { return [['jadwal.list', {}], ['pengaturan.get', {}]]; },
       render: function (ctx) {
-        return Promise.all([Q('jadwal.list', {}), Q('teks.list', {}), Q('pengaturan.get', {})]).then(function (res) {
+        return Promise.all([Q('jadwal.list', {}), Q('pengaturan.get', {})]).then(function (res) {
           if (ctx.basi()) return;
           var listJ = (res[0] && res[0].items) || [];
-          var hariIni = (res[0] && res[0].hariIni) || '';
-          var listT = (res[1] && res[1].items) || [];
-          var cfgDisp = (res[2] && res[2].pengaturan) || {};
-          var spdAktif = cfgDisp.Kecepatan_Running_Text || 'Normal';
-          var szAktif = cfgDisp.Ukuran_Running_Text || 'Besar';
+          var nowLocal = new Date();
+          var ymdLocal = nowLocal.getFullYear() + '-' + String(nowLocal.getMonth() + 1).padStart(2, '0') + '-' + String(nowLocal.getDate()).padStart(2, '0');
+          var besokDate = new Date(nowLocal.getTime() + 86400000);
+          var ymdBesok = besokDate.getFullYear() + '-' + String(besokDate.getMonth() + 1).padStart(2, '0') + '-' + String(besokDate.getDate()).padStart(2, '0');
+          var hariIni = (res[0] && res[0].hariIni) || ymdLocal;
+          var cfgDisp = (res[1] && res[1].pengaturan) || {};
+          var zona = cfgDisp.Zona_Waktu || 'WITA';
           var st = HST.jadwal;
+          clearInterval(st._simTimer);
+
+          function daftarTayangTvSimulasi() {
+            var aktif = listJ.filter(function (r) { return String(r.Status_Tampil).toUpperCase() === 'TRUE'; });
+            var tepat = aktif.filter(function (r) { return String(r.Tanggal).slice(0, 10) === hariIni; });
+            var sumber = tepat.length > 0
+              ? tepat
+              : aktif.filter(function (r) { return String(r.Tanggal).slice(0, 10) >= hariIni; }).slice(0, 6);
+            return sumber.sort(function (a, b) {
+              return String(a.Waktu_Mulai || '').localeCompare(String(b.Waktu_Mulai || ''));
+            });
+          }
 
           function filterJadwal() {
             var q = st.cari.toLowerCase();
             return listJ.filter(function (j) {
-              if (st.dari && j.Tanggal < st.dari) return false;
-              if (st.sampai && j.Tanggal > st.sampai) return false;
-              if (q && String(j.Nama_Kegiatan).toLowerCase().indexOf(q) < 0 && String(j.Lokasi_Ruang).toLowerCase().indexOf(q) < 0) return false;
+              var tgl = String(j.Tanggal || '').slice(0, 10);
+              if (st.filterMode === 'hari_ini' && tgl !== hariIni) return false;
+              if (st.filterMode === 'mendatang' && tgl < hariIni) return false;
+              if (st.dari && tgl < st.dari) return false;
+              if (st.sampai && tgl > st.sampai) return false;
+              if (q && String(j.Nama_Kegiatan).toLowerCase().indexOf(q) < 0 && String(j.Lokasi_Ruang).toLowerCase().indexOf(q) < 0 && String(j.Keterangan || '').toLowerCase().indexOf(q) < 0) return false;
               return true;
             });
           }
 
-          var pesanAktif = listT
-            .filter(function (t) { return t.Status_Aktif === 'TRUE'; })
-            .map(function (t) { return esc(t.Isi_Pesan); })
-            .join(' &nbsp; • &nbsp; ') || 'Belum ada pesan running text aktif.';
+          var jmlHariIni = listJ.filter(function (j) { return String(j.Tanggal || '').slice(0, 10) === hariIni; }).length;
 
           ctx.el.innerHTML =
             '<div class="page-head">' +
-              '<div><h1>Jadwal Kegiatan &amp; Running Text</h1><p>Kelola agenda harian instansi dan teks pengumuman berjalan untuk layar TV Lobby.</p></div>' +
-              '<div class="seg-tabs">' +
-                '<button type="button" class="seg-tab ' + (st.tab === 'jadwal' ? 'on' : '') + '" data-tab="jadwal">Jadwal Kegiatan</button>' +
-                '<button type="button" class="seg-tab ' + (st.tab === 'teks' ? 'on' : '') + '" data-tab="teks">Running Text</button>' +
+              '<div><h1>Jadwal Kegiatan Hari Ini</h1><p>Input agenda rapat, pelayanan, dan kegiatan harian instansi yang tampil beranimasi pada layar TV.</p></div>' +
+              '<span class="pill-live">' + jmlHariIni + ' Kegiatan Hari Ini (' + esc(formatTglPendek(hariIni)) + ')</span>' +
+            '</div>' +
+
+            '<div class="charts-grid" style="margin-bottom:20px">' +
+              /* FORM INPUT LANGSUNG JADWAL KEGIATAN HARI INI */
+              '<form id="formQuickJadwal" class="card" style="border-color:rgba(245,158,11,0.42)">' +
+                '<div class="chart-head" style="margin-bottom:12px">' +
+                  '<div style="display:flex;align-items:center;gap:10px">' +
+                    '<span class="kpi-ic amber">' + Ikon('calendar', 19) + '</span>' +
+                    '<div><h3 id="judulFormQuickJdw">Input Jadwal Kegiatan Baru</h3><small>Isi form di bawah untuk langsung menampilkan agenda ke Layar TV</small></div>' +
+                  '</div>' +
+                '</div>' +
+                '<input type="hidden" id="qjId" value="">' +
+                '<div class="form-field" style="margin-bottom:11px">' +
+                  '<label for="qjNama">NAMA KEGIATAN / ACARA HARI INI</label>' +
+                  '<input id="qjNama" class="inp" placeholder="Contoh: Rapat Koordinasi Pelayanan Publik Kecamatan" required>' +
+                '</div>' +
+                '<div style="display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:10px;margin-bottom:11px">' +
+                  '<div class="form-field">' +
+                    '<label for="qjTanggal" style="display:flex;justify-content:space-between;align-items:center">' +
+                      '<span>TANGGAL</span>' +
+                      '<span style="display:inline-flex;gap:6px">' +
+                        '<button type="button" id="btnSetHariIni" style="background:none;border:0;color:var(--amber);font-size:11px;font-weight:700;cursor:pointer;padding:0">Hari Ini</button>' +
+                        '<button type="button" id="btnSetBesok" style="background:none;border:0;color:var(--cyan);font-size:11px;font-weight:700;cursor:pointer;padding:0">Besok</button>' +
+                      '</span>' +
+                    '</label>' +
+                    '<input id="qjTanggal" type="date" class="inp" value="' + esc(hariIni) + '" required>' +
+                  '</div>' +
+                  '<div class="form-field"><label for="qjMulai">JAM MULAI</label><input id="qjMulai" type="time" class="inp mono" value="08:30" required></div>' +
+                  '<div class="form-field"><label for="qjSelesai">JAM SELESAI</label><input id="qjSelesai" type="time" class="inp mono" value="11:00" required></div>' +
+                '</div>' +
+                '<div class="form-grid-2" style="margin-bottom:14px">' +
+                  '<div class="form-field"><label for="qjLokasi">LOKASI / RUANGAN</label><input id="qjLokasi" class="inp" placeholder="Contoh: Aula Kantor Kecamatan" required></div>' +
+                  '<div class="form-field"><label for="qjKet">PELAKSANA / KETERANGAN (OPSIONAL)</label><input id="qjKet" class="inp" placeholder="Contoh: Seluruh Staf &amp; Kasi"></div>' +
+                '</div>' +
+                '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
+                  '<button type="button" class="btn btn-sm" id="btnBatalEditQuickJdw" hidden>Batal Edit</button>' +
+                  '<button type="submit" class="btn btn-amber" id="btnSimpanQuickJdw">' + Ikon('plus', 16) + ' Simpan ke Jadwal Kegiatan</button>' +
+                '</div>' +
+              '</form>' +
+
+              /* SIMULASI LIVE ANIMASI JADWAL KEGIATAN DI TV */
+              '<div class="card" style="background:#0B1528;color:#F8FAFC;border-color:#2A3F5F;display:flex;flex-direction:column;justify-content:space-between">' +
+                '<div>' +
+                  '<div class="chart-head" style="margin-bottom:10px">' +
+                    '<div><h3 style="color:#FFFFFF">Simulasi Animasi Jadwal di Layar TV</h3><small style="color:#94A3B8">Berganti otomatis: Daftar Timeline → Sorotan Detail Tiap Kegiatan</small></div>' +
+                    '<span class="pill-live" style="flex-shrink:0">LIVE ANIMASI</span>' +
+                  '</div>' +
+                  '<div class="tv-card tv-jadwal-card" style="background:rgba(15,27,48,0.92);border-color:#2A3F5F;margin-bottom:12px;cursor:default">' +
+                    '<div class="tv-card-head"><div class="tv-card-title">' + Ikon('calendar', 15) + ' JADWAL KEGIATAN HARI INI</div></div>' +
+                    '<div class="tv-jdw-progress" id="simJdwProg"><i></i></div>' +
+                    '<div class="tv-jadwal-stage" id="simJdwStage" style="min-height:152px"></div>' +
+                  '</div>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid rgba(42,63,95,0.5)">' +
+                  '<small id="simJdwInfoTxt" style="color:#94A3B8;font-size:12px"></small>' +
+                  '<div style="display:flex;gap:6px">' +
+                    '<button type="button" class="btn btn-sm" id="btnSimJdwPrev" style="background:#152542;color:#F8FAFC;border-color:#2A3F5F;min-height:34px;padding:4px 10px">' + Ikon('chevLeft', 15) + ' Sebelumnya</button>' +
+                    '<button type="button" class="btn btn-sm" id="btnSimJdwNext" style="background:#152542;color:#F8FAFC;border-color:#2A3F5F;min-height:34px;padding:4px 10px">Berikutnya ' + Ikon('chevRight', 15) + '</button>' +
+                  '</div>' +
+                '</div>' +
               '</div>' +
             '</div>' +
 
-            '<div id="secJadwalTab" ' + (st.tab !== 'jadwal' ? 'hidden' : '') + '>' +
-              '<div class="toolbar">' +
-                '<div class="toolbar-group">' +
-                  '<div class="input-search">' + Ikon('search', 17) + '<input class="inp" id="inpCariJadwal" placeholder="Cari nama kegiatan atau ruangan…" value="' + esc(st.cari) + '"></div>' +
-                  '<input type="date" class="inp" id="inpDari" style="width:auto" value="' + esc(st.dari) + '" aria-label="Dari Tanggal">' +
-                  '<input type="date" class="inp" id="inpSampai" style="width:auto" value="' + esc(st.sampai) + '" aria-label="Sampai Tanggal">' +
+            /* FILTER & TABEL JADWAL KEGIATAN */
+            '<div class="toolbar">' +
+              '<div class="toolbar-group">' +
+                '<div class="seg-tabs" id="segFilterModeJdw">' +
+                  [['semua', 'Semua (' + listJ.length + ')'], ['hari_ini', 'Hari Ini (' + jmlHariIni + ')'], ['mendatang', 'Akan Datang']].map(function (m) {
+                    return '<button type="button" class="seg-tab ' + (st.filterMode === m[0] ? 'on' : '') + '" data-fmode="' + m[0] + '">' + m[1] + '</button>';
+                  }).join('') +
                 '</div>' +
-                '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
-                  '<button type="button" class="btn" id="btnExcelJadwal">' + Ikon('download', 16) + ' Unduh Excel</button>' +
-                  '<button type="button" class="btn" id="btnPdfJadwal">' + Ikon('printer', 16) + ' Cetak PDF</button>' +
-                  '<button type="button" class="btn btn-primary" id="btnTambahJadwal">' + Ikon('plus', 17) + ' Tambah Jadwal</button>' +
-                '</div>' +
+                '<div class="input-search">' + Ikon('search', 17) + '<input class="inp" id="inpCariJadwal" placeholder="Cari kegiatan atau ruangan…" value="' + esc(st.cari) + '"></div>' +
+                '<input type="date" class="inp" id="inpDari" style="width:auto" value="' + esc(st.dari) + '" aria-label="Dari Tanggal">' +
+                '<input type="date" class="inp" id="inpSampai" style="width:auto" value="' + esc(st.sampai) + '" aria-label="Sampai Tanggal">' +
               '</div>' +
-              '<div class="table-wrap" style="margin-bottom:22px">' +
-                '<table class="data-table">' +
-                  '<thead><tr><th>Tanggal</th><th>Jam</th><th>Nama Kegiatan</th><th>Lokasi / Ruang</th><th>Status Tampil</th><th style="text-align:right">Aksi</th></tr></thead>' +
-                  '<tbody id="tbodyJadwal"></tbody>' +
-                '</table>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+                '<button type="button" class="btn" id="btnExcelJadwal">' + Ikon('download', 16) + ' Unduh Excel</button>' +
+                '<button type="button" class="btn" id="btnPdfJadwal">' + Ikon('printer', 16) + ' Cetak PDF</button>' +
+                '<button type="button" class="btn btn-primary" id="btnTambahJadwal">' + Ikon('plus', 17) + ' Dialog Tambah</button>' +
               '</div>' +
+            '</div>' +
+            '<div class="table-wrap">' +
+              '<table class="data-table">' +
+                '<thead><tr><th>Tanggal</th><th>Jam</th><th>Nama Kegiatan &amp; Keterangan</th><th>Lokasi / Ruang</th><th>Status Waktu</th><th>Tampil TV</th><th style="text-align:right">Aksi</th></tr></thead>' +
+                '<tbody id="tbodyJadwal"></tbody>' +
+              '</table>' +
+            '</div>';
+
+          var simJdwStep = 0;
+          function renderSimulasiJadwal() {
+            var stage = ctx.el.querySelector('#simJdwStage');
+            var prog = ctx.el.querySelector('#simJdwProg');
+            var info = ctx.el.querySelector('#simJdwInfoTxt');
+            if (!stage || !document.body.contains(stage)) {
+              clearInterval(st._simTimer);
+              return;
+            }
+            var tayangan = daftarTayangTvSimulasi();
+            var tot = 1 + tayangan.length;
+            if (simJdwStep >= tot || simJdwStep < 0) simJdwStep = 0;
+            if (prog) {
+              prog.hidden = tayangan.length === 0;
+              prog.style.setProperty('--jdw-dur', '5s');
+              prog.innerHTML = '<i></i>';
+            }
+            if (info) {
+              info.textContent = tayangan.length
+                ? (simJdwStep === 0 ? 'Mode 1/' + tot + ': Daftar Timeline Kegiatan' : 'Mode ' + (simJdwStep + 1) + '/' + tot + ': Sorotan Detail Kegiatan #' + simJdwStep)
+                : 'Isi form di sebelah kiri untuk menampilkan animasi jadwal';
+            }
+            stage.innerHTML = renderKartuJadwalStageHtml(tayangan, simJdwStep, zona, hariIni);
+          }
+
+          function mulaiTimerSimJdw() {
+            clearInterval(st._simTimer);
+            st._simTimer = setInterval(function () {
+              if (ctx.basi() || AppRouter.halAktif !== 'jadwal') {
+                clearInterval(st._simTimer);
+                return;
+              }
+              var tayangan = daftarTayangTvSimulasi();
+              if (!tayangan.length) return;
+              simJdwStep = (simJdwStep + 1) % (1 + tayangan.length);
+              renderSimulasiJadwal();
+            }, 5000);
+          }
+
+          function gambarBarisJadwal() {
+            var tb = ctx.el.querySelector('#tbodyJadwal');
+            if (!tb) return;
+            var rows = filterJadwal();
+            if (!rows.length) {
+              tb.innerHTML = '<tr><td colspan="7"><div class="empty-state"><b>Belum ada jadwal kegiatan pada filter ini</b><span>Gunakan Form Input Jadwal Kegiatan di atas untuk menambahkan kegiatan hari ini.</span></div></td></tr>';
+              return;
+            }
+            var skrg = new Date();
+            tb.innerHTML = rows.map(function (j) {
+              var evSt = evaluasiStatusJadwal(j, skrg, hariIni);
+              var badgeCls = evSt.kode === 'live' ? 'aktif' : (evSt.kode === 'upcoming' ? 'terjadwal' : 'nonaktif');
+              var isToday = String(j.Tanggal || '').slice(0, 10) === hariIni;
+              return (
+                '<tr data-jid="' + esc(j.ID_Jadwal) + '">' +
+                  '<td><b>' + esc(formatTglPendek(j.Tanggal)) + '</b>' + (isToday ? ' <span class="badge aktif" style="font-size:10px;padding:2px 7px">Hari Ini</span>' : '') + '</td>' +
+                  '<td><span class="time-pill">' + esc(j.Waktu_Mulai) + ' - ' + esc(j.Waktu_Selesai) + '</span></td>' +
+                  '<td><b>' + esc(j.Nama_Kegiatan) + '</b>' + (j.Keterangan ? '<small style="display:block;color:var(--adm-muted)">' + esc(j.Keterangan) + '</small>' : '') + '</td>' +
+                  '<td>' + esc(j.Lokasi_Ruang) + '</td>' +
+                  '<td><span class="badge ' + badgeCls + '">' + esc(evSt.label) + '</span></td>' +
+                  '<td><label class="switch-wrap"><span class="switch"><input type="checkbox" data-jact="toggle" ' + (j.Status_Tampil === 'TRUE' ? 'checked' : '') + ' aria-label="Tampilkan jadwal"><span class="switch-slider"></span></span></label></td>' +
+                  '<td><div class="row-actions">' +
+                    '<button type="button" class="act-btn" data-jact="edit" aria-label="Edit jadwal">' + Ikon('edit', 17) + '</button>' +
+                    '<button type="button" class="act-btn del" data-jact="del" aria-label="Hapus jadwal">' + Ikon('trash', 17) + '</button>' +
+                  '</div></td>' +
+                '</tr>'
+              );
+            }).join('');
+          }
+
+          gambarBarisJadwal();
+          renderSimulasiJadwal();
+          mulaiTimerSimJdw();
+
+          ctx.el.querySelector('#btnSetHariIni').onclick = function () { ctx.el.querySelector('#qjTanggal').value = hariIni; };
+          ctx.el.querySelector('#btnSetBesok').onclick = function () { ctx.el.querySelector('#qjTanggal').value = ymdBesok; };
+
+          ctx.el.querySelector('#btnSimJdwPrev').onclick = function () {
+            var tay = daftarTayangTvSimulasi();
+            var tot = 1 + tay.length;
+            simJdwStep = (simJdwStep - 1 + tot) % tot;
+            renderSimulasiJadwal();
+            mulaiTimerSimJdw();
+          };
+          ctx.el.querySelector('#btnSimJdwNext').onclick = function () {
+            var tay = daftarTayangTvSimulasi();
+            var tot = 1 + tay.length;
+            simJdwStep = (simJdwStep + 1) % tot;
+            renderSimulasiJadwal();
+            mulaiTimerSimJdw();
+          };
+
+          function resetFormQuickJdw() {
+            ctx.el.querySelector('#qjId').value = '';
+            ctx.el.querySelector('#qjNama').value = '';
+            ctx.el.querySelector('#qjTanggal').value = hariIni;
+            ctx.el.querySelector('#qjMulai').value = '08:30';
+            ctx.el.querySelector('#qjSelesai').value = '11:00';
+            ctx.el.querySelector('#qjLokasi').value = '';
+            ctx.el.querySelector('#qjKet').value = '';
+            ctx.el.querySelector('#judulFormQuickJdw').textContent = 'Input Jadwal Kegiatan Baru';
+            ctx.el.querySelector('#btnSimpanQuickJdw').innerHTML = Ikon('plus', 16) + ' Simpan ke Jadwal Kegiatan';
+            ctx.el.querySelector('#btnBatalEditQuickJdw').hidden = true;
+          }
+
+          ctx.el.querySelector('#btnBatalEditQuickJdw').onclick = resetFormQuickJdw;
+
+          ctx.el.querySelector('#formQuickJadwal').onsubmit = function (e) {
+            e.preventDefault();
+            var btn = ctx.el.querySelector('#btnSimpanQuickJdw');
+            var idEdit = ctx.el.querySelector('#qjId').value;
+            var itemLama = idEdit ? listJ.find(function (x) { return x.ID_Jadwal === idEdit; }) : null;
+            btn.disabled = true;
+            T('jadwal.save', {
+              ID_Jadwal: idEdit,
+              Nama_Kegiatan: ctx.el.querySelector('#qjNama').value.trim(),
+              Tanggal: ctx.el.querySelector('#qjTanggal').value,
+              Waktu_Mulai: ctx.el.querySelector('#qjMulai').value,
+              Waktu_Selesai: ctx.el.querySelector('#qjSelesai').value,
+              Lokasi_Ruang: ctx.el.querySelector('#qjLokasi').value.trim(),
+              Keterangan: ctx.el.querySelector('#qjKet').value.trim(),
+              Status_Tampil: itemLama ? itemLama.Status_Tampil : 'TRUE'
+            }, {
+              sesudah: [['jadwal.list', {}], ['dash.data', {}], ['display.bundle', {}]]
+            }).then(function () {
+              btn.disabled = false;
+              Toast.tampil(idEdit ? 'Perubahan jadwal kegiatan disimpan.' : 'Jadwal kegiatan berhasil ditambahkan ke Layar TV.', 'ok');
+              AppRouter.muatUlang();
+            }).catch(function (er) {
+              btn.disabled = false;
+              Toast.tampil(er.message, 'err');
+            });
+          };
+
+          ctx.el.querySelectorAll('#segFilterModeJdw [data-fmode]').forEach(function (b) {
+            b.onclick = function () {
+              st.filterMode = b.getAttribute('data-fmode');
+              ctx.el.querySelectorAll('#segFilterModeJdw [data-fmode]').forEach(function (x) { x.classList.toggle('on', x === b); });
+              gambarBarisJadwal();
+            };
+          });
+
+          ctx.el.querySelector('#inpCariJadwal').oninput = function (e) { st.cari = e.target.value; gambarBarisJadwal(); };
+          ctx.el.querySelector('#inpDari').onchange = function (e) { st.dari = e.target.value; gambarBarisJadwal(); };
+          ctx.el.querySelector('#inpSampai').onchange = function (e) { st.sampai = e.target.value; gambarBarisJadwal(); };
+          ctx.el.querySelector('#btnTambahJadwal').onclick = function () { bukaModalJadwal(null, hariIni); };
+
+          ctx.el.querySelector('#btnExcelJadwal').onclick = function () {
+            var rows = filterJadwal().map(function (j) {
+              return [j.ID_Jadwal, j.Tanggal, j.Waktu_Mulai + ' - ' + j.Waktu_Selesai, j.Nama_Kegiatan, j.Lokasi_Ruang, j.Keterangan || '-', j.Status_Tampil === 'TRUE' ? 'Tampil' : 'Sembunyi'];
+            });
+            unduhExcel('Laporan_Jadwal_SmartDisplay', 'Rekap Jadwal Kegiatan SmartDisplay', ['ID', 'Tanggal', 'Jam', 'Nama Kegiatan', 'Lokasi / Ruang', 'Keterangan', 'Status'], rows);
+          };
+          ctx.el.querySelector('#btnPdfJadwal').onclick = function () {
+            var rows = filterJadwal().map(function (j) {
+              return [formatTglPendek(j.Tanggal), j.Waktu_Mulai + ' - ' + j.Waktu_Selesai, j.Nama_Kegiatan, j.Lokasi_Ruang, j.Status_Tampil === 'TRUE' ? 'Tampil' : 'Nonaktif'];
+            });
+            cetakPdfLaporan('Laporan Jadwal Kegiatan SmartDisplay', 'Rekap agenda kegiatan harian instansi', ['Tanggal', 'Waktu', 'Nama Kegiatan', 'Lokasi / Ruang', 'Status'], rows);
+          };
+
+          var tbJ = ctx.el.querySelector('#tbodyJadwal');
+          tbJ.onclick = function (e) {
+            var btn = e.target.closest('button[data-jact]');
+            if (!btn) return;
+            var id = btn.closest('tr[data-jid]').getAttribute('data-jid');
+            var it = listJ.find(function (x) { return x.ID_Jadwal === id; });
+            if (!it) return;
+            if (btn.getAttribute('data-jact') === 'edit') {
+              ctx.el.querySelector('#qjId').value = it.ID_Jadwal;
+              ctx.el.querySelector('#qjNama').value = it.Nama_Kegiatan || '';
+              ctx.el.querySelector('#qjTanggal').value = String(it.Tanggal || hariIni).slice(0, 10);
+              ctx.el.querySelector('#qjMulai').value = it.Waktu_Mulai || '08:30';
+              ctx.el.querySelector('#qjSelesai').value = it.Waktu_Selesai || '11:00';
+              ctx.el.querySelector('#qjLokasi').value = it.Lokasi_Ruang || '';
+              ctx.el.querySelector('#qjKet').value = it.Keterangan || '';
+              ctx.el.querySelector('#judulFormQuickJdw').textContent = 'Edit Jadwal: ' + it.Nama_Kegiatan;
+              ctx.el.querySelector('#btnSimpanQuickJdw').innerHTML = Ikon('save', 16) + ' Simpan Perubahan Jadwal';
+              ctx.el.querySelector('#btnBatalEditQuickJdw').hidden = false;
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              ctx.el.querySelector('#qjNama').focus();
+            } else if (confirm('Hapus jadwal "' + it.Nama_Kegiatan + '"?')) {
+              T('jadwal.delete', { ID_Jadwal: id }, {
+                sesudah: [['jadwal.list', {}], ['dash.data', {}], ['display.bundle', {}]]
+              }).then(function () { Toast.tampil('Jadwal dihapus.', 'ok'); AppRouter.muatUlang(); })
+                .catch(function (er) { Toast.tampil(er.message, 'err'); });
+            }
+          };
+          tbJ.onchange = function (e) {
+            var cb = e.target.closest('input[data-jact="toggle"]');
+            if (!cb) return;
+            var id = cb.closest('tr[data-jid]').getAttribute('data-jid');
+            T('jadwal.toggle', { ID_Jadwal: id, Status_Tampil: cb.checked ? 'TRUE' : 'FALSE' }, {
+              sesudah: [['jadwal.list', {}], ['dash.data', {}], ['display.bundle', {}]]
+            }).then(function () { Toast.tampil('Status jadwal diperbarui.', 'ok'); AppRouter.muatUlang(); })
+              .catch(function (er) { cb.checked = !cb.checked; Toast.tampil(er.message, 'err'); });
+          };
+        });
+      }
+    },
+
+    /* ---------- 4C-2. MENU KHUSUS: RUNNING TEXT (TEKS BERJALAN BAWAH TV) ---------- */
+    teks: {
+      judul: 'Running Text (Teks Berjalan)',
+      muat: function () { return [['teks.list', {}], ['pengaturan.get', {}]]; },
+      render: function (ctx) {
+        return Promise.all([Q('teks.list', {}), Q('pengaturan.get', {})]).then(function (res) {
+          if (ctx.basi()) return;
+          var listT = (res[0] && res[0].items) || [];
+          var cfgDisp = (res[1] && res[1].pengaturan) || {};
+          var spdAktif = cfgDisp.Kecepatan_Running_Text || 'Normal';
+          var szAktif = ukuranDasarRunningText(cfgDisp.Ukuran_Running_Text || 'Besar');
+          var ytFullSaatIni = apakahSuaraYoutubeFull(cfgDisp);
+
+          var pesanAktif = listT
+            .filter(function (t) { return t.Status_Aktif === 'TRUE'; })
+            .map(function (t) { return esc(t.Isi_Pesan); })
+            .join(' &nbsp; ✦ &nbsp; ') || 'Belum ada pesan running text aktif.';
+
+          ctx.el.innerHTML =
+            '<div class="page-head">' +
+              '<div><h1>Running Text (Teks Berjalan)</h1><p>Kelola kalimat pengumuman berjalan, kecepatan gerak, dan ukuran huruf di bagian bawah layar TV.</p></div>' +
+              '<button type="button" class="btn btn-primary" id="btnTambahTeks">' + Ikon('plus', 16) + ' Tambah Pesan Running Text</button>' +
             '</div>' +
 
             '<div class="card">' +
               '<div class="chart-head" style="margin-bottom:10px">' +
                 '<div><h3 style="display:flex;align-items:center;gap:9px"><span style="color:var(--amber)">' + Ikon('megaphone', 18) + '</span> Live Preview, Kecepatan &amp; Antrean Running Text</h3><small>Atur kecepatan, ukuran huruf yang jelas terbaca di TV, serta daftar pengumuman berjalan</small></div>' +
-                '<button type="button" class="btn btn-primary btn-sm" id="btnTambahTeks">' + Ikon('plus', 16) + ' Tambah Pesan</button>' +
               '</div>' +
               '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:10px;background:var(--adm-surface-2);border:1px solid var(--adm-border);margin-bottom:12px">' +
                 '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
@@ -1909,40 +2363,6 @@
               '</div>' +
             '</div>';
 
-          function gambarBarisJadwal() {
-            var tb = ctx.el.querySelector('#tbodyJadwal');
-            if (!tb) return;
-            var rows = filterJadwal();
-            if (!rows.length) {
-              tb.innerHTML = '<tr><td colspan="6"><div class="empty-state"><b>Belum ada jadwal kegiatan</b><span>Klik "+ Tambah Jadwal" untuk menambahkan agenda baru.</span></div></td></tr>';
-              return;
-            }
-            tb.innerHTML = rows.map(function (j) {
-              return (
-                '<tr data-jid="' + esc(j.ID_Jadwal) + '">' +
-                  '<td>' + esc(formatTglPendek(j.Tanggal)) + '</td>' +
-                  '<td><span class="time-pill">' + esc(j.Waktu_Mulai) + ' - ' + esc(j.Waktu_Selesai) + '</span></td>' +
-                  '<td><b>' + esc(j.Nama_Kegiatan) + '</b>' + (j.Keterangan ? '<small style="display:block;color:var(--adm-muted)">' + esc(j.Keterangan) + '</small>' : '') + '</td>' +
-                  '<td>' + esc(j.Lokasi_Ruang) + '</td>' +
-                  '<td><label class="switch-wrap"><span class="switch"><input type="checkbox" data-jact="toggle" ' + (j.Status_Tampil === 'TRUE' ? 'checked' : '') + ' aria-label="Tampilkan jadwal"><span class="switch-slider"></span></span></label></td>' +
-                  '<td><div class="row-actions">' +
-                    '<button type="button" class="act-btn" data-jact="edit" aria-label="Edit jadwal">' + Ikon('edit', 17) + '</button>' +
-                    '<button type="button" class="act-btn del" data-jact="del" aria-label="Hapus jadwal">' + Ikon('trash', 17) + '</button>' +
-                  '</div></td>' +
-                '</tr>'
-              );
-            }).join('');
-          }
-
-          gambarBarisJadwal();
-
-          ctx.el.querySelectorAll('.seg-tab[data-tab]').forEach(function (b) {
-            b.onclick = function () {
-              st.tab = b.getAttribute('data-tab');
-              AppRouter.muatUlang();
-            };
-          });
-
           function simpanCepatTicker(patchCfg) {
             T('pengaturan.save', { pengaturan: patchCfg }, {
               sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
@@ -1956,56 +2376,13 @@
             b.onclick = function () { simpanCepatTicker({ Kecepatan_Running_Text: b.getAttribute('data-qspd') }); };
           });
           ctx.el.querySelectorAll('#segSzQuick [data-qsz]').forEach(function (b) {
-            b.onclick = function () { simpanCepatTicker({ Ukuran_Running_Text: b.getAttribute('data-qsz') }); };
+            b.onclick = function () {
+              simpanCepatTicker({
+                Ukuran_Running_Text: paketUkuranTeksDenganYoutube(b.getAttribute('data-qsz'), ytFullSaatIni)
+              });
+            };
           });
-
-          var elCari = ctx.el.querySelector('#inpCariJadwal');
-          if (elCari) elCari.oninput = function (e) { st.cari = e.target.value; gambarBarisJadwal(); };
-          var elDari = ctx.el.querySelector('#inpDari');
-          if (elDari) elDari.onchange = function (e) { st.dari = e.target.value; gambarBarisJadwal(); };
-          var elSampai = ctx.el.querySelector('#inpSampai');
-          if (elSampai) elSampai.onchange = function (e) { st.sampai = e.target.value; gambarBarisJadwal(); };
-
-          ctx.el.querySelector('#btnTambahJadwal').onclick = function () { bukaModalJadwal(null, hariIni); };
           ctx.el.querySelector('#btnTambahTeks').onclick = function () { bukaModalTeks(null, listT.length + 1); };
-
-          ctx.el.querySelector('#btnExcelJadwal').onclick = function () {
-            var rows = filterJadwal().map(function (j) {
-              return [j.ID_Jadwal, j.Tanggal, j.Waktu_Mulai + ' - ' + j.Waktu_Selesai, j.Nama_Kegiatan, j.Lokasi_Ruang, j.Status_Tampil === 'TRUE' ? 'Tampil' : 'Sembunyi'];
-            });
-            unduhExcel('Laporan_Jadwal_SmartDisplay', 'Rekap Jadwal Kegiatan SmartDisplay', ['ID', 'Tanggal', 'Jam', 'Nama Kegiatan', 'Lokasi / Ruang', 'Status'], rows);
-          };
-          ctx.el.querySelector('#btnPdfJadwal').onclick = function () {
-            var rows = filterJadwal().map(function (j) {
-              return [formatTglPendek(j.Tanggal), j.Waktu_Mulai + ' - ' + j.Waktu_Selesai, j.Nama_Kegiatan, j.Lokasi_Ruang, j.Status_Tampil === 'TRUE' ? 'Tampil' : 'Nonaktif'];
-            });
-            cetakPdfLaporan('Laporan Jadwal Kegiatan SmartDisplay', 'Rekap agenda kegiatan harian instansi', ['Tanggal', 'Waktu', 'Nama Kegiatan', 'Lokasi / Ruang', 'Status'], rows);
-          };
-
-          var tbJ = ctx.el.querySelector('#tbodyJadwal');
-          tbJ.onclick = function (e) {
-            var btn = e.target.closest('button[data-jact]');
-            if (!btn) return;
-            var id = btn.closest('tr[data-jid]').getAttribute('data-jid');
-            var it = listJ.find(function (x) { return x.ID_Jadwal === id; });
-            if (!it) return;
-            if (btn.getAttribute('data-jact') === 'edit') bukaModalJadwal(it, hariIni);
-            else if (confirm('Hapus jadwal "' + it.Nama_Kegiatan + '"?')) {
-              T('jadwal.delete', { ID_Jadwal: id }, {
-                sesudah: [['jadwal.list', {}], ['dash.data', {}], ['display.bundle', {}]]
-              }).then(function () { Toast.tampil('Jadwal dihapus.', 'ok'); AppRouter.muatUlang(); })
-                .catch(function (er) { Toast.tampil(er.message, 'err'); });
-            }
-          };
-          tbJ.onchange = function (e) {
-            var cb = e.target.closest('input[data-jact="toggle"]');
-            if (!cb) return;
-            var id = cb.closest('tr[data-jid]').getAttribute('data-jid');
-            T('jadwal.toggle', { ID_Jadwal: id, Status_Tampil: cb.checked ? 'TRUE' : 'FALSE' }, {
-              sesudah: [['jadwal.list', {}], ['dash.data', {}], ['display.bundle', {}]]
-            }).then(function () { Toast.tampil('Status jadwal diperbarui.', 'ok'); AppRouter.muatUlang(); })
-              .catch(function (er) { cb.checked = !cb.checked; Toast.tampil(er.message, 'err'); });
-          };
 
           var lsT = ctx.el.querySelector('#listRunningText');
           lsT.onclick = function (e) {
@@ -3273,7 +3650,8 @@
                 '<nav class="adm-nav">' +
                   '<a class="adm-nav-link" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + ' Dashboard</a>' +
                   '<a class="adm-nav-link" data-nav="playlist" href="#/admin/playlist">' + Ikon('play', 18) + ' Playlist Konten</a>' +
-                  '<a class="adm-nav-link" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + ' Jadwal &amp; Running Text</a>' +
+                  '<a class="adm-nav-link" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + ' Jadwal Kegiatan</a>' +
+                  '<a class="adm-nav-link" data-nav="teks" href="#/admin/teks">' + Ikon('megaphone', 18) + ' Running Text</a>' +
                   '<a class="adm-nav-link" data-nav="pegawai" href="#/admin/pegawai">' + Ikon('users', 18) + ' Pegawai &amp; Layanan</a>' +
                   '<a class="adm-nav-link" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('sliders', 18) + ' Upload Logo &amp; Sholat</a>' +
                 '</nav>' +
@@ -3303,7 +3681,8 @@
             '<nav class="adm-bottom-nav" aria-label="Menu Bawah Mobile">' +
               '<a class="adm-bnav-item" data-nav="dashboard" href="#/admin/dashboard">' + Ikon('grid', 18) + '<span>Dashboard</span></a>' +
               '<a class="adm-bnav-item" data-nav="playlist" href="#/admin/playlist">' + Ikon('play', 18) + '<span>Playlist</span></a>' +
-              '<a class="adm-bnav-item" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + '<span>Teks/Jdw</span></a>' +
+              '<a class="adm-bnav-item" data-nav="jadwal" href="#/admin/jadwal">' + Ikon('calendar', 18) + '<span>Jadwal</span></a>' +
+              '<a class="adm-bnav-item" data-nav="teks" href="#/admin/teks">' + Ikon('megaphone', 18) + '<span>Teks</span></a>' +
               '<a class="adm-bnav-item" data-nav="pegawai" href="#/admin/pegawai">' + Ikon('users', 18) + '<span>Pegawai</span></a>' +
               '<a class="adm-bnav-item" data-nav="pengaturan" href="#/admin/pengaturan">' + Ikon('sliders', 18) + '<span>Logo/Sholat</span></a>' +
             '</nav>' +
@@ -3336,7 +3715,7 @@
 
         /* Idle Prefetch seluruh menu Admin agar klik pertama instan (< 80 ms, 0 tunggu) */
         Data.prefetch(
-          ['dashboard', 'playlist', 'jadwal', 'pegawai', 'pengaturan'].reduce(function (acc, k) {
+          ['dashboard', 'playlist', 'jadwal', 'teks', 'pegawai', 'pengaturan'].reduce(function (acc, k) {
             return acc.concat(HalamanAdmin[k].muat({}));
           }, [])
         );

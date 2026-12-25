@@ -1,15 +1,15 @@
 /* sw.js — Service Worker Aset Statis SmartDisplay (API GAS tidak pernah di-cache SW) */
-var CACHE_NAME = 'smartdisplay-static-v1.2.4';
+var CACHE_NAME = 'smartdisplay-static-v1.2.5';
 var ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=1.2.4',
-  './js/config.js?v=1.2.4',
-  './js/ikon.js?v=1.2.4',
-  './js/demo.js?v=1.2.4',
-  './js/api.js?v=1.2.4',
-  './js/app.js?v=1.2.4'
+  './css/style.css?v=1.2.5',
+  './js/config.js?v=1.2.5',
+  './js/ikon.js?v=1.2.5',
+  './js/demo.js?v=1.2.5',
+  './js/api.js?v=1.2.5',
+  './js/app.js?v=1.2.5'
 ];
 
 self.addEventListener('install', function (e) {

@@ -864,47 +864,301 @@ img { max-width: 100%; display: block; }
   object-position: center top;
 }
 
-/* Jadwal Kegiatan Card */
-.tv-jadwal-card { flex: 1; min-height: 0; }
-.tv-jadwal-list {
-  padding: 2px 18px 14px;
-  overflow-y: auto;
+/* Jadwal Kegiatan Card — Animasi Timeline & Sorotan Agenda Bergantian (Tidak Monoton) */
+.tv-jadwal-card {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  cursor: pointer;
+}
+.tv-jadwal-card .tv-card-head {
+  padding: 13px 18px 9px;
+}
+.tv-jadwal-card .tv-card-title {
+  white-space: nowrap;
+}
+.tv-jdw-progress {
+  height: 2px;
+  margin: 0 18px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.tv-jdw-progress i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--amber) 0%, #10B981 55%, #38BDF8 100%);
+  animation: tvProgressRun var(--jdw-dur, 6s) linear forwards;
+}
+.tv-jadwal-stage {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  scrollbar-width: none;
+  justify-content: center;
+  overflow: hidden;
 }
-.tv-jadwal-list::-webkit-scrollbar { display: none; }
-.tv-jadwal-row {
+.tv-jadwal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.tv-jdw-item {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 11px;
-  align-items: start;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(42, 63, 95, 0.45);
+  align-items: center;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(13, 25, 48, 0.82) 0%, rgba(19, 36, 66, 0.58) 100%);
+  border: 1px solid rgba(42, 63, 95, 0.58);
+  border-left: 3.5px solid var(--amber);
+  animation: jdwSlideCascade 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.tv-jadwal-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.tv-jdw-item.is-live {
+  border-color: rgba(16, 185, 129, 0.45);
+  border-left-color: #10B981;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(13, 27, 50, 0.82) 100%);
+  box-shadow: 0 4px 18px rgba(16, 185, 129, 0.12);
+}
+.tv-jdw-item.is-done {
+  border-left-color: #64748B;
+  opacity: 0.78;
+}
+.tv-jdw-item::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 60px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  transform: skewX(-20deg) translateX(-160%);
+  animation: jdwSheenSweep 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes jdwSheenSweep {
+  0%, 55% { transform: skewX(-20deg) translateX(-180%); }
+  100% { transform: skewX(-20deg) translateX(680%); }
+}
+@keyframes jdwSlideCascade {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 .time-pill {
   font-family: var(--f-mono);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 700;
   color: var(--amber);
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  padding: 3px 9px;
-  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  padding: 4px 9px;
+  border-radius: 8px;
   white-space: nowrap;
+}
+.tv-jdw-item.is-live .time-pill {
+  color: #6EE7B7;
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.tv-jadwal-info {
+  min-width: 0;
 }
 .tv-jadwal-info b {
   display: block;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 700;
   color: #F8FAFC;
-  line-height: 1.35;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.tv-jadwal-info small {
+.tv-jadwal-loc {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #93C5FD;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-jadwal-loc .ic { color: var(--cyan); flex-shrink: 0; }
+
+/* Kartu Sorotan Detail Kegiatan (Spotlight Mode Bergantian) */
+.tv-jdw-spotlight {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  padding: 13px 15px;
+  border-radius: 13px;
+  background:
+    radial-gradient(circle at 92% 18%, rgba(245, 158, 11, 0.2), transparent 52%),
+    linear-gradient(135deg, rgba(14, 28, 54, 0.94) 0%, rgba(20, 42, 76, 0.78) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  animation: jdwSpotlightIn 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tv-jdw-spotlight.is-live {
+  background:
+    radial-gradient(circle at 92% 18%, rgba(16, 185, 129, 0.24), transparent 54%),
+    linear-gradient(135deg, rgba(11, 33, 45, 0.95) 0%, rgba(16, 44, 68, 0.82) 100%);
+  border-color: rgba(52, 211, 153, 0.52);
+}
+@keyframes jdwSpotlightIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.tv-jdw-spot-wm {
+  position: absolute;
+  right: 10px;
+  bottom: -6px;
+  color: rgba(245, 158, 11, 0.1);
+  pointer-events: none;
+  animation: tvWatermarkFloat 5s ease-in-out infinite alternate;
+}
+.tv-jdw-spotlight.is-live .tv-jdw-spot-wm {
+  color: rgba(52, 211, 153, 0.12);
+}
+.tv-jdw-spot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.tv-jdw-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #FCD34D;
+}
+.tv-jdw-status-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  animation: pulseDot 1.6s infinite;
+}
+.tv-jdw-status-pill.live {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #6EE7B7;
+}
+.tv-jdw-status-pill.done {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #CBD5E1;
+}
+.tv-jdw-status-pill.done i { animation: none; box-shadow: none; }
+.tv-jdw-spot-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--f-mono);
   font-size: 12px;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: rgba(9, 18, 36, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+.tv-jdw-spot-time .ic { color: var(--cyan); }
+.tv-jdw-spot-title {
+  font-family: var(--f-head);
+  font-size: clamp(15px, 1.32vw, 18px);
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.28;
+  margin-bottom: 8px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tv-jdw-spot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: #BAE6FD;
+}
+.tv-jdw-spot-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tv-jdw-spot-meta .ic { color: var(--amber); flex-shrink: 0; }
+.tv-jdw-live-bar {
+  margin-top: 9px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.tv-jdw-live-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10B981, #FBBF24);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.6);
+}
+
+/* Tampilan Kosong Jadwal yang Tetap Hidup & Profesional */
+.tv-jdw-empty {
+  width: 100%;
+  padding: 14px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(13, 25, 48, 0.72) 0%, rgba(19, 36, 66, 0.45) 100%);
+  border: 1px dashed rgba(56, 189, 248, 0.32);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  animation: fadeSlide 0.5s ease;
+}
+.tv-jdw-empty-ic {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--cyan);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  animation: sholatRise 3.4s ease-in-out infinite;
+}
+.tv-jdw-empty b {
+  display: block;
+  font-size: 13px;
+  color: #F1F5F9;
+  margin-bottom: 2px;
+}
+.tv-jdw-empty small {
+  display: block;
+  font-size: 11.5px;
   color: var(--tv-muted);
+  line-height: 1.35;
 }
 
 /* Bottom Running Text Ticker — Diperjelas, Tajam, & Ukuran Huruf Besar Terbaca Jarak Jauh */
@@ -2277,10 +2531,10 @@ img { max-width: 100%; display: block; }
     bottom: 0; left: 0; right: 0;
     z-index: 50;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     background: var(--adm-sidebar);
     border-top: 1px solid var(--adm-border);
-    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
   }
   .adm-bnav-item {
     min-height: 50px;
