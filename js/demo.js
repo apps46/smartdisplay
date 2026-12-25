@@ -62,6 +62,7 @@
         Interval_Sync_Menit: '3',
         Kecepatan_Running_Text: 'Normal',
         Ukuran_Running_Text: 'Besar',
+        Suara_Youtube: 'MUTE',
         Sholat_Aktif: 'TRUE',
         Suara_Adzan_Aktif: 'TRUE',
         Kota_Jadwal_Sholat: '2103',

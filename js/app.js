@@ -653,11 +653,132 @@
     return Math.max(16, Math.min(120, Math.round(len / faktor))) + 's';
   }
 
+  function ukuranDasarRunningText(ukuran) {
+    var bersih = String(ukuran || 'Besar').split('|')[0];
+    if (bersih === 'Normal' || bersih === 'Ekstra' || bersih === 'Besar') return bersih;
+    return 'Besar';
+  }
+
   function ukuranFontTicker(ukuran) {
-    if (ukuran === 'Normal') return 'clamp(19px, 1.75vw, 24px)';
-    if (ukuran === 'Ekstra') return 'clamp(27px, 2.55vw, 36px)';
+    var u = ukuranDasarRunningText(ukuran);
+    if (u === 'Normal') return 'clamp(19px, 1.75vw, 24px)';
+    if (u === 'Ekstra') return 'clamp(27px, 2.55vw, 36px)';
     return 'clamp(23px, 2.18vw, 31px)';
   }
+
+  function apakahSuaraYoutubeFull(cfg) {
+    if (!cfg) return false;
+    if (cfg.Suara_Youtube !== undefined && cfg.Suara_Youtube !== '') {
+      return String(cfg.Suara_Youtube).toUpperCase() === 'FULL';
+    }
+    return String(cfg.Ukuran_Running_Text || '').toUpperCase().indexOf('YT_FULL') >= 0;
+  }
+
+  function paketUkuranTeksDenganYoutube(ukuranDasar, suaraFull) {
+    return ukuranDasarRunningText(ukuranDasar) + '|' + (suaraFull ? 'YT_FULL' : 'YT_MUTE');
+  }
+
+  /* ---------- Pengendali IFrame YouTube (Matikan Subtitle CC 100% & Atur Bisu / Suara Full) ---------- */
+  var YTController = {
+    terakhirState: -1,
+    timerCekAutoplay: null,
+    kirim: function (iframe, func, args) {
+      if (!iframe || !iframe.contentWindow) return;
+      try {
+        iframe.contentWindow.postMessage(JSON.stringify({
+          event: 'command',
+          func: func,
+          args: args || [],
+          id: 'tvYtPlayer'
+        }), '*');
+      } catch (e) {}
+    },
+    matikanSubtitle: function (iframe) {
+      this.kirim(iframe, 'unloadModule', ['captions']);
+      this.kirim(iframe, 'unloadModule', ['cc']);
+      this.kirim(iframe, 'setOption', ['captions', 'track', {}]);
+      this.kirim(iframe, 'setOption', ['cc', 'track', {}]);
+    },
+    terapkanSuara: function (iframe, suaraFull) {
+      if (!iframe) return;
+      this.matikanSubtitle(iframe);
+      if (TVView && TVView.dijedaSholat) {
+        this.kirim(iframe, 'mute', []);
+        this.kirim(iframe, 'pauseVideo', []);
+        return;
+      }
+      if (suaraFull) {
+        this.kirim(iframe, 'unMute', []);
+        this.kirim(iframe, 'setVolume', [100]);
+        this.kirim(iframe, 'playVideo', []);
+      } else {
+        this.kirim(iframe, 'mute', []);
+        this.kirim(iframe, 'setVolume', [0]);
+        this.kirim(iframe, 'playVideo', []);
+      }
+    },
+    pasang: function (iframe, suaraFull) {
+      var self = this;
+      if (!iframe) return;
+      clearTimeout(this.timerCekAutoplay);
+      this.terakhirState = -1;
+
+      var daftarHandshake = function () {
+        if (!iframe.contentWindow) return;
+        try {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'tvYtPlayer' }), '*');
+        } catch (e) {}
+        self.terapkanSuara(iframe, suaraFull);
+      };
+
+      iframe.onload = function () {
+        daftarHandshake();
+        setTimeout(daftarHandshake, 700);
+        setTimeout(daftarHandshake, 1900);
+        if (suaraFull) {
+          /* Bila browser TV menahan autoplay bersuara saat baru boot dingin, putar dulu lalu unmute saat interaksi */
+          self.timerCekAutoplay = setTimeout(function () {
+            if (self.terakhirState !== 1 && self.terakhirState !== 3 && !AdzanAudio.sudahUnlock) {
+              self.kirim(iframe, 'mute', []);
+              self.kirim(iframe, 'playVideo', []);
+            }
+          }, 2300);
+        }
+      };
+    }
+  };
+
+  window.addEventListener('message', function (e) {
+    if (!e || !e.origin || e.origin.indexOf('youtube') < 0) return;
+    var data = null;
+    try { data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (er) { return; }
+    if (!data) return;
+    var ifr = document.getElementById('tvYtPlayer');
+    if (!ifr) return;
+    var cfg = (typeof TVView !== 'undefined' && TVView.bundle && TVView.bundle.pengaturan) || {};
+    var suaraFull = apakahSuaraYoutubeFull(cfg);
+    if (data.event === 'onReady') {
+      YTController.terapkanSuara(ifr, suaraFull);
+    } else if (data.event === 'infoDelivery' && data.info) {
+      if (typeof data.info.playerState === 'number') {
+        YTController.terakhirState = data.info.playerState;
+        if (data.info.playerState === 1) {
+          YTController.matikanSubtitle(ifr);
+        }
+      }
+    }
+  });
+
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      var ifr = document.getElementById('tvYtPlayer');
+      if (!ifr || (TVView && TVView.dijedaSholat)) return;
+      var cfg = (TVView && TVView.bundle && TVView.bundle.pengaturan) || {};
+      if (apakahSuaraYoutubeFull(cfg)) {
+        YTController.terapkanSuara(ifr, true);
+      }
+    }, { passive: true });
+  });
 
   function labelStatusPegawai(st) {
     var map = { Hadir: 'HADIR', DL: 'DINAS LUAR', Izin: 'IZIN', Sakit: 'SAKIT', TK: 'TANPA KET.' };
@@ -737,12 +858,22 @@
       clearTimeout(this.pegTimer);
       var vid = document.querySelector('.tv-stage-body video');
       if (vid && !vid.paused) { try { vid.pause(); } catch (e) {} }
+      var yt = document.getElementById('tvYtPlayer');
+      if (yt) {
+        YTController.kirim(yt, 'mute', []);
+        YTController.kirim(yt, 'pauseVideo', []);
+      }
     },
     lanjutkanMedia: function () {
       if (!this.dijedaSholat) return;
       this.dijedaSholat = false;
       var vid = document.querySelector('.tv-stage-body video');
       if (vid) { try { vid.play(); } catch (e) {} }
+      var yt = document.getElementById('tvYtPlayer');
+      if (yt) {
+        var cfgYt = (this.bundle && this.bundle.pengaturan) || {};
+        YTController.terapkanSuara(yt, apakahSuaraYoutubeFull(cfgYt));
+      }
       if (AppRouter && AppRouter.adalahTv()) {
         this.jadwalkanSlideBerikut();
         this.jadwalkanPegawaiBerikut();
@@ -1083,11 +1214,14 @@
       var logoWatermarkUrl = cfg.URL_Logo ? normalisasiUrlGambar(cfg.URL_Logo) : '';
       var nomorChip = String(this.slideIdx + 1).padStart(2, '0') + ' / ' + String(slides.length).padStart(2, '0');
 
+      var ytSuaraFull = apakahSuaraYoutubeFull(cfg);
       var mediaHtml = '';
       if (s.Tipe_Media === 'Video_YouTube') {
         var ytId = ekstrakYoutubeId(s.URL_Media);
+        var originParam = /^https?:/.test(location.protocol) ? ('&origin=' + encodeURIComponent(location.origin)) : '';
+        var muteAwal = ytSuaraFull ? '0' : '1';
         mediaHtml = ytId
-          ? '<iframe class="tv-slide-iframe" src="https://www.youtube.com/embed/' + encodeURIComponent(ytId) + '?autoplay=1&mute=1&controls=0&loop=1&playlist=' + encodeURIComponent(ytId) + '&rel=0" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen title="' + esc(s.Judul) + '"></iframe>'
+          ? '<iframe id="tvYtPlayer" class="tv-slide-iframe" src="https://www.youtube.com/embed/' + encodeURIComponent(ytId) + '?autoplay=1&mute=' + muteAwal + '&controls=0&disablekb=1&fs=0&modestbranding=1&cc_load_policy=0&iv_load_policy=3&hl=id&playsinline=1&enablejsapi=1&loop=1&playlist=' + encodeURIComponent(ytId) + '&rel=0' + originParam + '" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen title="' + esc(s.Judul) + '"></iframe>'
           : '<div class="tv-slide-text"><div class="tv-slide-inner"><h2>' + esc(s.Judul) + '</h2><p>ID Video YouTube tidak valid.</p></div></div>';
       } else if (s.Tipe_Media === 'Video_Drive') {
         var drvId = ekstrakDriveId(s.URL_Media);
@@ -1133,6 +1267,11 @@
         (captionTeks
           ? '<div class="tv-caption-bar">' + Ikon('fileText', 16) + ' <span>' + esc(captionTeks) + '</span></div>'
           : '');
+
+      var ytFrameEl = document.getElementById('tvYtPlayer');
+      if (ytFrameEl) {
+        YTController.pasang(ytFrameEl, ytSuaraFull);
+      }
 
       var mainImgEl = document.getElementById('tvSlideMainImg');
       var bgImgEl = document.getElementById('tvSlideBgImg');
@@ -1465,10 +1604,14 @@
     /* ---------- 4B. PLAYLIST KONTEN ---------- */
     playlist: {
       judul: 'Manajemen Playlist Konten',
-      muat: function () { return [['playlist.list', {}]]; },
+      muat: function () { return [['playlist.list', {}], ['pengaturan.get', {}]]; },
       render: function (ctx) {
-        return Q('playlist.list', {}).then(function (d) {
+        return Promise.all([Q('playlist.list', {}), Q('pengaturan.get', {})]).then(function (arr) {
           if (ctx.basi()) return;
+          var d = arr[0] || {};
+          var dCfg = arr[1] || {};
+          var cfgPl = (dCfg && dCfg.pengaturan) || {};
+          var ytFullAktif = apakahSuaraYoutubeFull(cfgPl);
           var items = (d && d.items) || [];
           var st = HST.playlist;
 
@@ -1525,6 +1668,26 @@
             '<div class="page-head">' +
               '<div><h1>Manajemen Playlist Konten</h1><p>Kelola poster gambar, video YouTube/Drive, dan pengumuman yang tayang pada layar TV lobi.</p></div>' +
             '</div>' +
+
+            /* Kontrol Khusus Admin: Suara Video YouTube (Bisu vs Suara Full, Subtitle Otomatis Mati) */
+            '<div class="card" style="margin-bottom:16px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-color:rgba(56,189,248,0.35)">' +
+              '<div style="display:flex;align-items:center;gap:12px">' +
+                '<span class="kpi-ic ' + (ytFullAktif ? 'emerald' : 'amber') + '" id="icYtAudioPl">' + Ikon(ytFullAktif ? 'volume' : 'volumeOff', 20) + '</span>' +
+                '<div>' +
+                  '<b style="font-size:14px;display:block">Pengaturan Suara Video YouTube di Layar TV (Khusus Admin)</b>' +
+                  '<small style="color:var(--adm-muted);font-size:12.5px" id="ketYtAudioPl">' +
+                    (ytFullAktif
+                      ? 'Mode HIDUP (Suara Full 100%) — Video YouTube tayang dengan suara penuh & subtitle otomatis dimatikan.'
+                      : 'Mode MATIKAN (Bisu) — Video YouTube tayang tanpa suara (hening) & subtitle otomatis dimatikan.') +
+                  '</small>' +
+                '</div>' +
+              '</div>' +
+              '<div class="seg-tabs" id="segSuaraYtPlaylist" style="min-width:290px">' +
+                '<button type="button" class="seg-tab ' + (!ytFullAktif ? 'on' : '') + '" data-yt="MUTE">' + Ikon('volumeOff', 15) + ' Matikan (Bisu)</button>' +
+                '<button type="button" class="seg-tab ' + (ytFullAktif ? 'on' : '') + '" data-yt="FULL">' + Ikon('volume', 15) + ' Hidup (Suara Full)</button>' +
+              '</div>' +
+            '</div>' +
+
             '<div class="toolbar">' +
               '<div class="toolbar-group">' +
                 '<div class="input-search">' + Ikon('search', 17) + '<input class="inp" id="inpCariKonten" placeholder="Cari judul atau keterangan…" value="' + esc(st.cari) + '"></div>' +
@@ -1557,7 +1720,36 @@
           ctx.el.querySelector('#inpCariKonten').oninput = function (e) { st.cari = e.target.value; gambarTabel(); };
           ctx.el.querySelector('#selStatusKonten').onchange = function (e) { st.status = e.target.value; gambarTabel(); };
           ctx.el.querySelector('#selTipeKonten').onchange = function (e) { st.tipe = e.target.value; gambarTabel(); };
-          ctx.el.querySelector('#btnTambahKonten').onclick = function () { bukaModalKonten(null, d.hariIni); };
+          ctx.el.querySelector('#btnTambahKonten').onclick = function () { bukaModalKonten(null, d.hariIni, cfgPl); };
+
+          ctx.el.querySelectorAll('#segSuaraYtPlaylist .seg-tab').forEach(function (btnYt) {
+            btnYt.onclick = function () {
+              var modeBaru = btnYt.getAttribute('data-yt') === 'FULL';
+              ytFullAktif = modeBaru;
+              ctx.el.querySelectorAll('#segSuaraYtPlaylist .seg-tab').forEach(function (x) { x.classList.toggle('on', x === btnYt); });
+              var icEl = ctx.el.querySelector('#icYtAudioPl');
+              var ketEl = ctx.el.querySelector('#ketYtAudioPl');
+              if (icEl) {
+                icEl.className = 'kpi-ic ' + (modeBaru ? 'emerald' : 'amber');
+                icEl.innerHTML = Ikon(modeBaru ? 'volume' : 'volumeOff', 20);
+              }
+              if (ketEl) {
+                ketEl.textContent = modeBaru
+                  ? 'Mode HIDUP (Suara Full 100%) — Video YouTube tayang dengan suara penuh & subtitle otomatis dimatikan.'
+                  : 'Mode MATIKAN (Bisu) — Video YouTube tayang tanpa suara (hening) & subtitle otomatis dimatikan.';
+              }
+              T('pengaturan.save', {
+                pengaturan: {
+                  Suara_Youtube: modeBaru ? 'FULL' : 'MUTE',
+                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfgPl.Ukuran_Running_Text, modeBaru)
+                }
+              }, {
+                sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
+              }).then(function () {
+                Toast.tampil(modeBaru ? 'Suara Video YouTube: HIDUP (Suara Full).' : 'Suara Video YouTube: MATIKAN (Bisu).', 'ok');
+              }).catch(function (er) { Toast.tampil(er.message, 'err'); });
+            };
+          });
 
           ctx.el.querySelector('#btnExcelKonten').onclick = function () {
             var rows = terfilter().map(function (r) {
@@ -1581,7 +1773,7 @@
 
             var btn = e.target.closest('button[data-act]');
             if (btn && btn.getAttribute('data-act') === 'edit') {
-              bukaModalKonten(item, d.hariIni);
+              bukaModalKonten(item, d.hariIni, cfgPl);
             } else if (btn && btn.getAttribute('data-act') === 'del') {
               if (!confirm('Hapus konten "' + item.Judul + '" dari playlist?')) return;
               T('playlist.delete', { ID_Konten: id }, {
@@ -2259,7 +2451,8 @@
           var logoBase64Pending = '';
           var wallBase64Pending = '';
           var kecepatanVal = cfg.Kecepatan_Running_Text || 'Normal';
-          var ukuranTeksVal = cfg.Ukuran_Running_Text || 'Besar';
+          var ukuranTeksVal = ukuranDasarRunningText(cfg.Ukuran_Running_Text || 'Besar');
+          var suaraYoutubeVal = apakahSuaraYoutubeFull(cfg);
           var suaraAdzanVal = apakahSuaraAdzanAktif(cfg);
           var angkaDurasiAdzan = Math.max(15, parseInt(cfg.Durasi_Masuk_Waktu_Detik || '210', 10) || 210);
 
@@ -2356,6 +2549,13 @@
                       [['Normal', 'Standar'], ['Besar', 'Besar & Jelas'], ['Ekstra', 'Ekstra Besar']].map(function (u) {
                         return '<button type="button" class="seg-tab ' + (ukuranTeksVal === u[0] ? 'on' : '') + '" data-sz="' + u[0] + '">' + u[1] + '</button>';
                       }).join('') +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="form-field" style="grid-column:1 / -1;padding-top:6px;border-top:1px solid var(--adm-border)">' +
+                    '<label>Suara Video YouTube di Layar TV (Hanya Diatur Admin • Subtitle Otomatis Mati)</label>' +
+                    '<div class="seg-tabs" id="segSuaraYoutubeCfg" style="max-width:420px">' +
+                      '<button type="button" class="seg-tab ' + (!suaraYoutubeVal ? 'on' : '') + '" data-ytcfg="MUTE">' + Ikon('volumeOff', 15) + ' Matikan (Bisu)</button>' +
+                      '<button type="button" class="seg-tab ' + (suaraYoutubeVal ? 'on' : '') + '" data-ytcfg="FULL">' + Ikon('volume', 15) + ' Hidup (Suara Full)</button>' +
                     '</div>' +
                   '</div>' +
                 '</div>' +
@@ -2496,6 +2696,13 @@
             b.onclick = function () {
               ukuranTeksVal = b.getAttribute('data-sz');
               ctx.el.querySelectorAll('#segUkuranTeks .seg-tab').forEach(function (x) { x.classList.toggle('on', x === b); });
+            };
+          });
+
+          ctx.el.querySelectorAll('#segSuaraYoutubeCfg .seg-tab').forEach(function (b) {
+            b.onclick = function () {
+              suaraYoutubeVal = b.getAttribute('data-ytcfg') === 'FULL';
+              ctx.el.querySelectorAll('#segSuaraYoutubeCfg .seg-tab').forEach(function (x) { x.classList.toggle('on', x === b); });
             };
           });
 
@@ -2649,7 +2856,8 @@
                 Interval_Sync_Menit: ctx.el.querySelector('#selIntervalSync').value,
                 Zona_Waktu: ctx.el.querySelector('#selZonaWaktu').value,
                 Kecepatan_Running_Text: kecepatanVal,
-                Ukuran_Running_Text: ukuranTeksVal
+                Suara_Youtube: suaraYoutubeVal ? 'FULL' : 'MUTE',
+                Ukuran_Running_Text: paketUkuranTeksDenganYoutube(ukuranTeksVal, suaraYoutubeVal)
               }
             };
             if (logoBase64Pending) payload.logoBase64 = logoBase64Pending;
@@ -2674,10 +2882,11 @@
   /* ============================================================================
      5. MODAL FORM CRUD (PLAYLIST, JADWAL, RUNNING TEXT, & UBAH SANDI)
      ============================================================================ */
-  function bukaModalKonten(item, hariIni) {
+  function bukaModalKonten(item, hariIni, cfgSaatIni) {
     var tipe = (item && item.Tipe_Media) || 'Gambar';
     var fileBase64 = '';
     var fileName = '';
+    var ytSuaraModal = apakahSuaraYoutubeFull(cfgSaatIni || {});
 
     var html =
       '<form id="fKonten">' +
@@ -2754,7 +2963,24 @@
         } else {
           w.innerHTML =
             '<div class="form-field"><label for="mUrlMedia">' + (tipe === 'Video_YouTube' ? 'URL ATAU ID VIDEO YOUTUBE' : 'URL VIDEO GOOGLE DRIVE') + '</label>' +
-            '<input id="mUrlMedia" class="inp" placeholder="' + (tipe === 'Video_YouTube' ? 'https://www.youtube.com/watch?v=…' : 'https://drive.google.com/file/d/…/view') + '" value="' + esc(nilaiLama) + '" required></div>';
+            '<input id="mUrlMedia" class="inp" placeholder="' + (tipe === 'Video_YouTube' ? 'https://www.youtube.com/watch?v=…' : 'https://drive.google.com/file/d/…/view') + '" value="' + esc(nilaiLama) + '" required></div>' +
+            (tipe === 'Video_YouTube'
+              ? '<div class="form-field" style="margin-top:10px">' +
+                  '<label>SUARA VIDEO YOUTUBE DI LAYAR TV (SUBTITLE OTOMATIS MATI)</label>' +
+                  '<div class="seg-tabs" id="segYtModalAudio">' +
+                    '<button type="button" class="seg-tab ' + (!ytSuaraModal ? 'on' : '') + '" data-ytm="MUTE">' + Ikon('volumeOff', 15) + ' Matikan (Bisu)</button>' +
+                    '<button type="button" class="seg-tab ' + (ytSuaraModal ? 'on' : '') + '" data-ytm="FULL">' + Ikon('volume', 15) + ' Hidup (Suara Full)</button>' +
+                  '</div>' +
+                '</div>'
+              : '');
+          if (tipe === 'Video_YouTube') {
+            w.querySelectorAll('#segYtModalAudio .seg-tab').forEach(function (bt) {
+              bt.onclick = function () {
+                ytSuaraModal = bt.getAttribute('data-ytm') === 'FULL';
+                w.querySelectorAll('#segYtModalAudio .seg-tab').forEach(function (x) { x.classList.toggle('on', x === bt); });
+              };
+            });
+          }
         }
       }
 
@@ -2777,7 +3003,7 @@
         btn.disabled = true;
         btn.textContent = 'Menyimpan…';
 
-        T('playlist.save', {
+        var simpanKonten = T('playlist.save', {
           ID_Konten: item ? item.ID_Konten : '',
           Judul: box.querySelector('#mJudul').value.trim(),
           Tipe_Media: tipe,
@@ -2792,7 +3018,22 @@
           Status_Aktif: item ? item.Status_Aktif : 'TRUE'
         }, {
           sesudah: [['playlist.list', {}], ['dash.data', {}], ['display.bundle', {}]]
-        }).then(function () {
+        });
+
+        var rantaiSimpan = tipe === 'Video_YouTube'
+          ? simpanKonten.then(function () {
+              return T('pengaturan.save', {
+                pengaturan: {
+                  Suara_Youtube: ytSuaraModal ? 'FULL' : 'MUTE',
+                  Ukuran_Running_Text: paketUkuranTeksDenganYoutube(cfgSaatIni && cfgSaatIni.Ukuran_Running_Text, ytSuaraModal)
+                }
+              }, {
+                sesudah: [['pengaturan.get', {}], ['display.bundle', {}]]
+              });
+            })
+          : simpanKonten;
+
+        rantaiSimpan.then(function () {
           Modal.tutup();
           Toast.tampil('Konten berhasil disimpan ke playlist.', 'ok');
           AppRouter.muatUlang();
